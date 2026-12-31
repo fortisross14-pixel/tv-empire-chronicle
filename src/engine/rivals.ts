@@ -5,6 +5,7 @@ import { topicsForFormat } from './data/topics';
 import { CITY, LOCAL_RIVALS, TITLE_TEMPLATES, type RivalDef } from './data/names';
 import { slotParts, slotsOf } from './schedule';
 import { fitStars } from './appeal';
+import { TACTIC, TACTICS } from './data/playbook';
 
 const HOSTS = ['Chip', 'Darla', 'Brock', 'Tammy', 'Duke', 'Peg'];
 /** A rival show below this share for 3 weeks gets cancelled. */
@@ -46,8 +47,9 @@ function launchRival(state: GameState, def: RivalDef): Rival {
   };
 }
 
-export function makeRivals(state: GameState): Rival[] {
-  return LOCAL_RIVALS.filter((d) => d.launchWeek === 0 && d.tier === state.tier).map((d) => launchRival(state, d));
+/** The rivals on the air at this tier (`all`: also the ones that launch later). */
+export function makeRivals(state: GameState, all = false): Rival[] {
+  return LOCAL_RIVALS.filter((d) => (all || d.launchWeek === 0) && d.tier === state.tier).map((d) => launchRival(state, d));
 }
 
 /** Record this week's shares so the AI can react to them. */
@@ -92,6 +94,8 @@ export function advanceRivals(state: GameState, fallPremiere: boolean, recent: S
   for (const rival of state.rivals) {
     const def = rivalDef(rival.id);
     if (rival.counterCooldown > 0) rival.counterCooldown -= 1;
+    rival.moved = [];
+    rival.threat = null;
     for (const slot of slotsOf(state)) {
       const show = rival.schedule[slot];
       show.novelty = Math.max(0, show.novelty - formatById(show.formatId).decay);
@@ -103,19 +107,25 @@ export function advanceRivals(state: GameState, fallPremiere: boolean, recent: S
       if (flop && !show.counter) {
         rival.schedule[slot] = makeRivalShow(state, slot, rival);
         rival.shares[slot] = [];
+        rival.moved.push({ slot, kind: 'new' });
         news.push(`${rival.short} cancels "${show.name}" after weak ratings.`);
       } else if (show.weeksLeft <= 0 && hit && show.novelty > 40) {
         show.weeksLeft = 13;
         news.push(`${rival.short} renews its hit "${show.name}".`);
       } else if (show.weeksLeft <= 0 || show.novelty < 20) {
         rival.schedule[slot] = makeRivalShow(state, slot, rival);
+        rival.moved.push({ slot, kind: 'new' });
         rival.shares[slot] = [];
       }
     }
 
     // Counter-programming: go after the slot where you beat it hardest.
-    if (rival.counterCooldown === 0 && recent.length) {
+    // One that was hit by a Spoiler or a Raid answers at once, in your best slot.
+    const provoked = !!rival.provoked;
+    rival.provoked = false;
+    if ((rival.counterCooldown === 0 || provoked) && recent.length) {
       const targets = recent.filter((res) => {
+        if (provoked) return res.kind === 'show' && !!state.schedule[res.slot];
         const show = state.shows.find((x) => x.id === res.showId);
         const last2 = show?.history.slice(-2) ?? [];
         const dominating = last2.length === 2 && last2.every((h) => h.slot === res.slot && h.share >= DOMINANT_SHARE);
@@ -123,7 +133,7 @@ export function advanceRivals(state: GameState, fallPremiere: boolean, recent: S
         return dominating && theirs < res.share;
       }).sort((a, b) => b.share - a.share);
       const target = targets[0];
-      if (target && random(state) < def.aggression) {
+      if (target && (provoked || random(state) < def.aggression)) {
         const show = makeRivalShow(state, target.slot, rival, 12, bestFormatFor(state, def, target.slot));
         show.novelty = 100;
         show.counter = true;
@@ -131,8 +141,29 @@ export function advanceRivals(state: GameState, fallPremiere: boolean, recent: S
         rival.schedule[target.slot] = show;
         rival.shares[target.slot] = [];
         rival.counterCooldown = COUNTER_COOLDOWN;
+        rival.moved = [...rival.moved.filter((m) => m.slot !== target.slot), { slot: target.slot, kind: 'counter' }];
         news.push(`⚔️ ${rival.short} moves "${show.name}" in against your "${target.showName}".`);
       }
+    }
+
+    // Learned tactics. Each one shows its hand before the week airs.
+    const mine = recent.filter((r) => r.kind === 'show' && state.schedule[r.slot] === r.showId).sort((a, b) => b.share - a.share);
+    const turn = (state.year * 52 + state.week + state.rivals.indexOf(rival) * 2) % TACTIC.every === 0;
+    if (turn && mine[0] && rival.tactics?.includes('copycat')) {
+      const target = mine.find((r) => !rival.schedule[r.slot].counter);
+      const ours = target && state.shows.find((x) => x.id === target.showId);
+      if (target && ours) {
+        const copy = makeRivalShow(state, target.slot, rival, TACTIC.copyBonus, ours.formatId);
+        copy.counter = true;
+        rival.schedule[target.slot] = copy;
+        rival.shares[target.slot] = [];
+        rival.moved = [...rival.moved.filter((m) => m.slot !== target.slot), { slot: target.slot, kind: 'copy' }];
+        news.push(`${TACTICS.copycat.icon} ${rival.short} copies "${ours.name}" with "${copy.name}", in the same slot.`);
+      }
+    }
+    if (turn && mine[0] && rival.tactics?.includes('spoilers')) {
+      rival.threat = mine[0].slot;
+      news.push(`${TACTICS.spoilers.icon} ${rival.short} is out to spoil "${mine[0].showName}" this week.`);
     }
 
     if (fallPremiere) {
@@ -140,6 +171,7 @@ export function advanceRivals(state: GameState, fallPremiere: boolean, recent: S
         rival.schedule[slot] = makeRivalShow(state, slot, rival, 8);
         rival.schedule[slot].novelty = 100;
         rival.shares[slot] = [];
+        rival.moved.push({ slot, kind: 'new' });
         news.push(`${rival.short} premieres "${rival.schedule[slot].name}" for the fall season.`);
       }
     }

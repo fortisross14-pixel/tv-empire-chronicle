@@ -4,6 +4,8 @@ import { newMissionGame } from '../game';
 import { rankOf } from '../mission';
 import { playState } from './missions.playtest';
 import type { GameState } from '../types';
+import { PLEDGES } from '../data/playbook';
+import { pledgeProgress } from '../season';
 
 const ENV = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
 const SEEDS = (ENV.SEEDS ?? '1,2,3,4,5,6').split(',').map(Number);
@@ -16,7 +18,13 @@ test('economy', () => {
   if (ENV.MISSIONS && !ENV.ECON) return; // mission-only runs skip this
   const rows: Row[][] = [];
   const events: { state: number[]; national: number[]; loan: number[]; bust: number[]; champ: number[] } = { state: [], national: [], loan: [], bust: [], champ: [] };
+  // What a season adds up to for every pledge, whether it was made or not (to set the targets).
+  const natural: Record<string, number[]> = {};
+  const stars: Record<string, number[]> = {};
+  const wins: Record<string, number[]> = {};
   for (const seed of SEEDS) {
+    let sums: Record<string, number> = {};
+    let seasonNo = 0;
     const yearly: Row[] = [];
     let week = 0;
     let net = 0;
@@ -26,6 +34,16 @@ test('economy', () => {
     const seen = { state: false, national: false, loan: false, champ: false };
     playState(newMissionGame(seed, 'Bot', null, ENV.DIFF ? { difficulty: ENV.DIFF as 'easy' | 'hard', goals: [] } : undefined), [{ kind: 'tier', tier: 'national' }], YEARS * 52, (s: GameState) => {
       week++;
+      for (const p of PLEDGES) sums[p.id] = (sums[p.id] ?? 0) + pledgeProgress(s, p.id, s.lastResult!.slots);
+      (wins[s.tier] ??= []).push(s.lastResult!.slots.filter((r) => r.won).length / s.lastResult!.slots.length);
+      if ((s.season?.no ?? 0) !== seasonNo) {
+        if (seasonNo && s.seasonReport) {
+          for (const p of PLEDGES) (natural[`${s.tier} ${p.id}`] ??= []).push(sums[p.id]);
+          (stars[s.tier] ??= []).push(s.seasonReport.stars);
+        }
+        seasonNo = s.season?.no ?? 0;
+        sums = {};
+      }
       net += s.lastResult?.net ?? 0;
       shareSum += s.shareHistory.at(-1) ?? 0;
       prime += rankOf(s, true);
@@ -51,6 +69,9 @@ test('economy', () => {
     rows.push(yearly);
   }
   const n = SEEDS.length;
+  const q = (xs: number[], p: number) => [...xs].sort((a, b) => a - b)[Math.floor((xs.length - 1) * p)];
+  for (const [k, xs] of Object.entries(natural).sort()) console.log(`PLEDGE ${k.padEnd(16)} n=${xs.length} p25=${q(xs, .25)} p50=${q(xs, .5)} p75=${q(xs, .75)} p90=${q(xs, .9)}`);
+  for (const [k, xs] of Object.entries(stars)) console.log(`STARS ${k} ${[0, 1, 2, 3].map((v) => `${v}★ ${Math.round((xs.filter((y) => y === v).length / xs.length) * 100)}%`).join('  ')}  slots won ${(wins[k].reduce((a, b) => a + b, 0) / wins[k].length * 100).toFixed(0)}%`);
   console.log(`\nECONOMY (Sandbox ${ENV.DIFF ?? 'normal'}, ${n} seeds, ${YEARS} years)`);
   console.log(`State reached ${events.state.length}/${n} (median week ${med(events.state)})  National ${events.national.length}/${n} (week ${med(events.national)})  #1 champion ${events.champ.length}/${n} (week ${med(events.champ)})  loans ${events.loan.length}  bankrupt ${events.bust.length}`);
   for (let y = 0; y < YEARS; y++) {

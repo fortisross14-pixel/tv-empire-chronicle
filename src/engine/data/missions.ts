@@ -22,9 +22,10 @@ export type Goal =
   | { kind: 'primeSweep' }                       // win every prime-time slot in one week
   | { kind: 'freshLineup'; novelty: number }     // average novelty of scheduled shows
   | { kind: 'reputation'; min: number }
-  | { kind: 'cash'; min: number };
+  | { kind: 'cash'; min: number }
+  | { kind: 'wins'; n: number };                 // slots won, in total
 
-export type MissionGroup = 'beginner' | 'local' | 'state' | 'national';
+export type MissionGroup = 'practice' | 'beginner' | 'local' | 'state' | 'national';
 
 /** A ready-made show for a mission's starting lineup. */
 export interface PresetShow {
@@ -54,6 +55,8 @@ export interface MissionSetup {
   affiliates?: number;
   /** Multiplies every rival show's quality (above 1 = tougher rivals). */
   rivalStrength?: number;
+  /** The second local station is already on the air. */
+  bothRivals?: boolean;
   /** Starting packs are opened for you (most missions after the first few). */
   skipStarterPacks?: boolean;
 }
@@ -240,9 +243,35 @@ export const SANDBOX_GOALS: { id: string; goal: Goal }[] = [
   { id: 'rich', goal: { kind: 'cash', min: 5000 } },
 ];
 
-export const MISSION_BY_ID: Record<string, MissionDef> = Object.fromEntries(MISSIONS.map((x) => [x.id, x]));
+/**
+ * Rehearsal: the core verb on its own. A full shelf of shows, two rivals, 13 weeks, and no studio,
+ * packs or rewards. It earns no stars and is always open.
+ */
+export const REHEARSAL: MissionDef = {
+  id: 'rehearsal', group: 'practice', icon: '🎚️', title: 'Rehearsal', weeks: 13,
+  brief: 'Ten finished shows, two rivals, 13 weeks. No studio, no packs, no rewards: just win slots.',
+  goals: [{ kind: 'wins', n: 38 }], bonus: { kind: 'wins', n: 50 },
+  setup: {
+    week: 40, cash: 400, reputation: 20, rivalStrength: 1.32, skipStarterPacks: true, bothRivals: true,
+    formats: ['news', 'talk', 'contest', 'reality', 'sitcom', 'series', 'documentary', 'magazine'], topics: ['local-news', 'local-life'],
+    shows: [
+      { name: 'Ellison Tonight', formatId: 'news', topicId: 'local-news', quality: 50, novelty: 85 },
+      { name: 'Coffee with Hal', formatId: 'talk', topicId: 'local-life', quality: 47, novelty: 90 },
+      { name: 'Quiz Wheel', formatId: 'contest', topicId: 'trivia', quality: 49, novelty: 85 },
+      { name: 'Lighthouse Survivors', formatId: 'reality', topicId: 'survival', quality: 46, novelty: 95 },
+      { name: 'Roommates', formatId: 'sitcom', topicId: 'family', quality: 48, novelty: 90 },
+      { name: 'Badge 47', formatId: 'series', topicId: 'police', quality: 52, novelty: 90 },
+      { name: 'Secrets of the Bay', formatId: 'documentary', topicId: 'nature', quality: 50, novelty: 95 },
+      { name: 'Harbor Weekly', formatId: 'magazine', topicId: 'local-life', quality: 45, novelty: 90 },
+      { name: 'Second Helpings', formatId: 'contest', topicId: 'cooking', quality: 44, novelty: 95 },
+      { name: 'Night Shift', formatId: 'series', topicId: 'medical', quality: 46, novelty: 95 },
+    ],
+  },
+};
+
+export const MISSION_BY_ID: Record<string, MissionDef> = Object.fromEntries([...MISSIONS, REHEARSAL].map((x) => [x.id, x]));
 export const missionById = (id: string) => MISSION_BY_ID[id];
 
 /** Beginner missions to finish before the Campaign opens. */
 export const BEGINNER_TO_UNLOCK = 5;
-export const GROUP_LABEL: Record<MissionGroup, string> = { beginner: 'Beginner', local: 'Local', state: 'State', national: 'National' };
+export const GROUP_LABEL: Record<MissionGroup, string> = { practice: 'Practice', beginner: 'Beginner', local: 'Local', state: 'State', national: 'National' };

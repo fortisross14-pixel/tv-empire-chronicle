@@ -17,6 +17,9 @@ import { suggestTitle } from './production';
 const absWeek = (s: Pick<GameState, 'week' | 'year'>) => s.year * 52 + s.week;
 const TIER_ORDER: Tier[] = ['local', 'state', 'national'];
 
+/** All stars earned so far: they open founders. */
+export const totalStars = (p: Profile) => Object.values(p.stars).reduce((a, b) => a + b, 0);
+
 // ---------- Profile: which missions are done ----------
 
 /** Best stars per finished mission (1–3). Kept apart from save slots. */
@@ -33,6 +36,7 @@ export const sandboxOpen = (p: Profile) => (['local', 'state', 'national'] as Mi
 /** Why a mission is locked, or null if it can be played. */
 export function lockReason(p: Profile, id: string): string | null {
   const def = missionById(id);
+  if (def.group === 'practice') return null;
   const list = inGroup(def.group);
   const i = list.findIndex((x) => x.id === id);
   if (def.group !== 'beginner' && !campaignOpen(p)) return `Finish ${BEGINNER_TO_UNLOCK} Beginner missions to open the Campaign.`;
@@ -76,6 +80,7 @@ export function applyMission(s: GameState, def: MissionDef): void {
   if (x.reputation !== undefined) s.reputation = x.reputation;
   if (x.loan) { s.loan = { ...x.loan }; s.loanUsed = true; }
   if (x.shopUnlocked) s.shopUnlocked = true;
+  if (x.bothRivals) s.rivals = makeRivals(s, true);
   if (x.affiliates) s.affiliates = x.affiliates;
   if (x.houseOnly) s.unopened = s.unopened.filter((p) => p.kind !== 'starter-people');
   if (x.skipStarterPacks) s.unopened = [];
@@ -180,6 +185,7 @@ function countWeek(s: GameState, run: MissionRun, goal: Goal, key: string): void
   switch (goal.kind) {
     case 'sportsGames': c[key] = (c[key] ?? 0) + r.slots.filter((x) => x.kind === 'sports').length; break;
     case 'movies': c[key] = (c[key] ?? 0) + r.slots.filter((x) => x.kind === 'film').length; break;
+    case 'wins': c[key] = (c[key] ?? 0) + r.slots.filter((x) => x.won).length; break;
     case 'fullSchedule': c[key] = r.slots.every((x) => !!x.kind) ? (c[key] ?? 0) + 1 : 0; break;
     case 'rank': c[key] = rankOf(s, goal.prime) <= goal.place ? (c[key] ?? 0) + 1 : 0; break;
     default: break;
@@ -193,7 +199,7 @@ export function goalReached(s: GameState, goal: Goal, key: string): boolean {
   switch (goal.kind) {
     case 'share': return !!r && r.slots.some((x) => !!x.kind && x.share >= goal.min);
     case 'avgShare': return (s.shareHistory[s.shareHistory.length - 1] ?? 0) >= goal.min;
-    case 'sportsGames': case 'movies': return (c[key] ?? 0) >= goal.n;
+    case 'sportsGames': case 'movies': case 'wins': return (c[key] ?? 0) >= goal.n;
     case 'movieWin': return !!r && r.slots.some((x) => x.kind === 'film' && x.won);
     case 'positiveMonths': return (goal.inARow ? c.monthStreak ?? 0 : c.monthTotal ?? 0) >= goal.n;
     case 'fullSchedule': return (c[key] ?? 0) >= goal.weeks;
@@ -229,6 +235,7 @@ export function goalLabel(goal: Goal): string {
     case 'sportsGames': return goal.n === 1 ? 'Broadcast a sports game' : `Broadcast ${goal.n} sports games`;
     case 'movies': return `Air ${goal.n} movies`;
     case 'movieWin': return 'A movie wins its slot';
+    case 'wins': return `Win ${goal.n} slots`;
     case 'positiveMonths': return goal.n === 1 ? 'End a month in profit' : `End ${goal.n} months in profit${goal.inARow ? ' in a row' : ''}`;
     case 'fullSchedule': return `No Filler for ${goal.weeks} weeks in a row`;
     case 'season': return `Air season ${goal.n} of a show`;
@@ -257,7 +264,7 @@ export function goalProgress(s: GameState, goal: Goal, i: number | 'bonus'): str
   const c = s.mission?.counters ?? {};
   const key = counterKey(i);
   switch (goal.kind) {
-    case 'sportsGames': case 'movies': return `${Math.min(goal.n, c[key] ?? 0)}/${goal.n}`;
+    case 'sportsGames': case 'movies': case 'wins': return `${Math.min(goal.n, c[key] ?? 0)}/${goal.n}`;
     case 'fullSchedule': return `${Math.min(goal.weeks, c[key] ?? 0)}/${goal.weeks}`;
     case 'rank': return `${Math.min(goal.weeks, c[key] ?? 0)}/${goal.weeks}`;
     case 'positiveMonths': return `${Math.min(goal.n, (goal.inARow ? c.monthStreak : c.monthTotal) ?? 0)}/${goal.n}`;

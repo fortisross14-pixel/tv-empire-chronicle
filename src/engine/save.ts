@@ -138,6 +138,11 @@ const MIGRATIONS: Record<number, (s: RawSave) => RawSave> = {
     if ((s.ips as Raw[]).some((x) => !!x.defId) || tier !== 'local') addAnnex(draft, 'licensing');
     return { ...s, lot: draft.lot, nextId: draft.nextId, rightsMarket: null, version: 17 };
   },
+  // v18: seasons with a pledge, the playbook and its plays. The first season opens after the next week airs.
+  17: (s) => ({
+    founder: 'regular', playbook: { owned: ['event'], active: ['event'] }, plays: [], season: null, seasonReport: null, seasonCount: 0, bestSeason: null,
+    ...s, version: 18,
+  }),
 };
 
 export interface LoadResult {

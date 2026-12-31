@@ -370,6 +370,14 @@ export interface Rival {
   counterCooldown: number;
   /** Slots it won against you this year. */
   winsVsYou: number;
+  /** What it has learned from losing to you (see data/playbook). */
+  tactics?: import('./data/playbook').Tactic[];
+  /** The slot it said it will spoil this week. */
+  threat?: SlotId | null;
+  /** A Spoiler or a Raid hit it: it answers next week, whatever its cooldown. */
+  provoked?: boolean;
+  /** Slots it changed for the coming week, and why. */
+  moved?: { slot: SlotId; kind: 'counter' | 'copy' | 'new' }[];
 }
 
 export interface SlotResult {
@@ -390,6 +398,62 @@ export interface SlotResult {
   rivalName: string;
   rivalShare: number;
   won: boolean;
+  /** The chance we had to win it, 0–1. */
+  odds?: number;
+  lane?: 'open' | 'stronger' | 'weaker' | null;
+  genre?: string | null;
+  /** The play made here, if any. */
+  play?: string | null;
+  /** Won against the odds (under 35%). */
+  upset?: boolean;
+}
+
+/** A play made for the coming week. showId: the show it is tied to, if it is. */
+export interface Play { slot: SlotId; card: string; showId: string | null; rep: number; cash: number }
+
+/** The season being played: a pledge to keep over about 13 weeks. */
+export interface SeasonRun {
+  no: number;
+  /** Absolute weeks; endsAt is the first week after the season. */
+  startAt: number;
+  endsAt: number;
+  aired: number;
+  /** Pledges on the table at the Upfront. */
+  offers: string[];
+  pledge: string | null;
+  /** What the pledge asks for 1, 2 and 3 stars, fixed when it is made. */
+  targets: [number, number, number] | null;
+  count: number;
+  wins: number;
+  slots: number;
+  upsets: number;
+  net: number;
+  plays: number;
+  raids: number;
+  best: { name: string; share: number } | null;
+}
+
+/** How a season ended, shown until the player picks a card (or closes it). */
+export interface SeasonReport {
+  no: number;
+  label: string;
+  pledge: string | null;
+  stars: number;
+  count: number;
+  targets: [number, number, number] | null;
+  wins: number;
+  slots: number;
+  upsets: number;
+  net: number;
+  cash: number;
+  rep: number;
+  best: { name: string; share: number } | null;
+  /** Playbook cards to choose one from. */
+  cards: string[];
+  rival: { short: string; tactic: import('./data/playbook').Tactic; learned: boolean } | null;
+  /** Most slots won in any season so far. */
+  record: boolean;
+  previousBest: number | null;
 }
 
 export interface WeekResult {
@@ -540,6 +604,16 @@ export interface GameState {
   ips: OwnedIp[];
   /** IP licenses rivals hold (not on the market until they end). */
   rivalIps: { defId: string; rivalId: string; expires: number }[];
+  /** Who founded the station (see data/playbook). */
+  founder: string;
+  /** Playbook cards collected, and the ones in use this season. */
+  playbook: { owned: string[]; active: string[] };
+  /** Plays made for the coming week. */
+  plays: Play[];
+  season: SeasonRun | null;
+  seasonReport: SeasonReport | null;
+  seasonCount: number;
+  bestSeason: { wins: number; label: string } | null;
   /** Shows that finished production this week, for the reveal screen. */
   newlyFinished: string[];
   gameOver: string | null;

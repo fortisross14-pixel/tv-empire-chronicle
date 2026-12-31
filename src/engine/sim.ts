@@ -1,24 +1,24 @@
 // The weekly simulation, as named steps. `airWeek` in game.ts runs them in order on a draft state.
 import { makePack } from './packs';
 import type { AwardLevel, GameState, Show, SlotId, SlotResult, WeekResult } from './types';
-import { clamp } from './rng';
-import { dateLabel, isFallPremiere, isSweeps, periodOf, type Period } from './calendar';
+import { clamp, random } from './rng';
+import { dateLabel, isSweeps, periodOf, type Period } from './calendar';
 import { formatById } from './data/formats';
 import { networkById } from './data/network';
 import { rightsById, weeksToSeasonEnd } from './data/rights';
-import { appeal } from './appeal';
-import { HYPE_POWER } from './network';
-import { makeReviews, wordOfMouth } from './reviews';
+import { APPEAL, LUCK, contestIn, sharesOf, winOdds, type LeadIn } from './contest';
+import { PLAY } from './data/playbook';
+import { trackSeason, turnSeason } from './season';
+import { makeReviews } from './reviews';
 import { maybeStartEvent } from './events';
 import { AWARD_LEVELS, AWARD_WEEKS, holdCeremony } from './awards';
 import { advanceProjects } from './production';
 import { advanceRivals, recordRivalShares } from './rivals';
 import {
-  excitement, expireRights, closeOldMarket, gameName, rivalSportsInSlot, sportsInSlot, sportsQuality,
-  SPORTS_AIRINGS, SPORTS_CPM_BONUS,
+  expireRights, closeOldMarket, gameName, SPORTS_AIRINGS, SPORTS_CPM_BONUS,
 } from './rights';
 import {
-  AIRINGS, CPM, FILLER_APPEAL, FILLER_NAME, HUT, OTHER_APPEAL, TIERS, overheadOf, reachOf, slotsOf,
+  AIRINGS, CPM, HUT, TIERS, overheadOf, reachOf, slotsOf,
 } from './schedule';
 import { addNews, round1 } from './news';
 import { ipPremium, expireIps, settleSeasonIp } from './ip';
@@ -28,16 +28,7 @@ import { MOVIE_NOVELTY } from './rights';
 const TIER_ORDER = ['local', 'state', 'national'] as const;
 
 // ---------- Tuning ----------
-export const APPEAL = {
-  rerun: 0.55,
-  classic: 1.1,
-  premiere: 1.15,
-  fallPremiere: 1.3,
-  holidayFilmBoost: 1.3,
-  playoffs: 1.25,
-  /** Lead-in: each point of share above 15% in the previous slot adds 0.8 points of appeal, within these bounds. */
-  leadIn: { pivot: 0.15, slope: 0.8, min: -0.06, max: 0.12 },
-};
+export { APPEAL };
 export const NOVELTY = {
   /** Decay multiplier per matching show on air (same format; topic match counts fully). */
   saturation: 0.45,
@@ -77,73 +68,43 @@ export interface WeekContext {
 
 // ---------- Steps ----------
 
-/** Air every slot: our show, film or sports against the rivals. */
+/** Won with less than this chance: an upset. */
+export const UPSET_ODDS = 0.35;
+export const UPSET = { rep: 1, hype: 10 };
+
+/** Air every slot: our show, film or sports against the rivals, each with its own luck this week. */
 export function airSlots(s: GameState): WeekContext {
   const ctx: WeekContext = { period: periodOf(s.week), slots: [], aired: new Set(), reputationDelta: 0 };
   const viewerMod = s.modifiers.reduce((m, x) => m * x.mult, 1);
-  const fall = isFallPremiere(s.week);
   const tier = TIERS[s.tier];
   // Reputation per slot is scaled so 20 national slots don't earn 3x what 6 local ones do.
   const slotWeight = REPUTATION.referenceSlots / (tier.blocks.length * tier.dayparts.length);
+  const luck = (swing: number) => 1 - swing + random(s) * 2 * swing;
   for (const block of tier.blocks) {
-    let prevShare = 0.1;
+    let before: LeadIn | null = null;
     for (const part of tier.dayparts) {
       const slot = `${block}-${part}` as SlotId;
-      // Sports games take over their slot; otherwise the scheduled show or film airs.
-      const sports = sportsInSlot(s, slot);
-      const film = sports ? null : s.rights.find((x) => x.id === s.schedule[slot]) ?? null;
-      const show = sports || film ? null : s.shows.find((x) => x.id === s.schedule[slot]) ?? null;
-      const rerun = !!show && show.episodesLeft <= 0;
-      const premiere = !!show && !rerun && !show.premiered;
-      let ours = FILLER_APPEAL;
-      let entryName = FILLER_NAME;
-      let kind: SlotResult['kind'] = undefined;
+      const c = contestIn(s, slot, before);
+      const { kind, show, film, sports, rerun, premiere } = c;
+      let entryName = c.name;
       let airings: number = AIRINGS[block];
       let cpmBonus = 1;
       if (show) {
-        kind = 'show';
-        entryName = show.name;
-        ours = appeal({ quality: show.quality, novelty: show.novelty, fame: show.fame, formatId: show.formatId, block, part });
-        if (rerun) ours *= APPEAL.rerun;
-        if (show.classic) ours *= APPEAL.classic;
-        if (premiere) ours *= fall ? APPEAL.fallPremiere : APPEAL.premiere;
-        ours *= 1 + (show.hype / 100) * HYPE_POWER;
-        ours *= wordOfMouth(show.reviews);
         // A known name sells: ads on a show based on an IP are worth more.
         const brand = show.ipId ? s.ips.find((x) => x.id === show.ipId) : undefined;
         if (brand) cpmBonus = 1 + ipPremium(brand, show.formatId);
-      } else if (film) {
-        kind = 'film';
-        const def = rightsById(film.defId);
-        entryName = def.name;
-        ours = appeal({ quality: def.quality, novelty: film.novelty, fame: def.fame, formatId: 'movie', block, part });
-        // A new release's first TV airing is an event, like a premiere.
-        if (def.isNew && film.airingsLeft === def.airings) ours *= APPEAL.premiere;
-        if (def.boostWeeks && s.week >= def.boostWeeks[0] && s.week <= def.boostWeeks[1]) ours *= APPEAL.holidayFilmBoost;
       } else if (sports) {
-        kind = 'sports';
         const def = rightsById(sports.defId);
-        const q = sportsQuality(s, sports);
         entryName = gameName(s, def);
-        ours = appeal({ quality: q.quality, novelty: clamp(80 + excitement(s), 0, 100), fame: q.fame, formatId: 'sports', block, part });
-        if (weeksToSeasonEnd(def, s.week) <= 2) { ours *= APPEAL.playoffs; entryName += ' · Playoffs!'; }
+        if (weeksToSeasonEnd(def, s.week) <= 2) entryName += ' · Playoffs!';
         airings = SPORTS_AIRINGS;
         cpmBonus = SPORTS_CPM_BONUS;
         sports.games += 1;
       }
-      const L = APPEAL.leadIn;
-      if (kind) ours *= 1 + clamp((prevShare - L.pivot) * L.slope, L.min, L.max);
-      const rivalShows = s.rivals.map((r) => {
-        const sport = rivalSportsInSlot(s, slot, r.id);
-        return sport
-          ? { name: `${sport.short} on ${r.short}`, formatId: 'sports', topicId: 'sports', quality: sport.quality + 5, novelty: 85, fame: sport.fame, weeksLeft: 1 }
-          : r.schedule[slot];
-      });
-      const rivalAppeals = rivalShows.map((r) =>
-        appeal({ quality: r.quality, novelty: r.novelty, fame: r.fame, formatId: r.formatId, block, part }));
-      const total = ours + rivalAppeals.reduce((a, b) => a + b, 0) + OTHER_APPEAL;
-      const share = ours / total;
-      const rivalsHere = s.rivals.map((r, i) => ({ id: r.id, short: r.short, name: rivalShows[i].name, share: rivalAppeals[i] / total }))
+      const odds = kind ? winOdds(c.ours, c.swing, c.rivals.map((r) => r.appeal)) : 0;
+      const shares = sharesOf(c.ours * (kind ? luck(c.swing) : 1), c.rivals.map((r) => r.appeal * luck(LUCK)));
+      const share = shares.ours;
+      const rivalsHere = c.rivals.map((r, i) => ({ id: r.rival.id, short: r.rival.short, name: r.name, share: shares.rivals[i] }))
         .sort((a, b) => b.share - a.share);
       const rivalShare = rivalsHere[0]?.share ?? 0;
       // A local team's games are watched by its local fans, whatever the network's size.
@@ -154,22 +115,31 @@ export function airSlots(s: GameState): WeekContext {
       const viewers = round1(watching * share * viewerMod);
       const revenue = round1((viewers * airings * CPM[part] * cpmBonus * ctx.period.adPrice * s.rateCard) / 1000);
       const won = !!kind && share > rivalShare;
+      const upset = won && odds < UPSET_ODDS;
       ctx.slots.push({
         kind, slot, showId: show?.id ?? film?.id ?? sports?.id ?? null, showName: entryName, rerun, premiere,
         viewers, share, revenue, rivalName: rivalsHere[0]?.name ?? '', rivalShare, won, rivals: rivalsHere,
+        odds, lane: c.lane, genre: c.genre, play: c.play, upset,
       });
-      prevShare = share;
+      before = { share, lane: c.genre };
       if (film) {
         film.airingsLeft -= 1;
         const fdef = rightsById(film.defId);
         // Pack movies: a new release drops to classic novelty after its premiere; classics stay put.
         film.novelty = fdef.rarity ? (fdef.isNew ? MOVIE_NOVELTY.classic : film.novelty) : Math.max(0, film.novelty - (fdef.decay ?? 6));
       }
+      if (upset) {
+        ctx.reputationDelta += UPSET.rep;
+        if (show) show.hype = Math.min(100, show.hype + UPSET.hype);
+        addNews(s, `🎯 Upset! "${entryName}" beats "${rivalsHere[0].name}" against the odds.`, 'good');
+      }
       if (kind) {
         if (show) ctx.aired.add(show.id);
         const weight = (part === 'prime' ? REPUTATION.primeWeight : 1) * slotWeight;
         ctx.reputationDelta += ((share - REPUTATION.baseline) + (won ? REPUTATION.winBonus : 0)) * weight;
       }
+      // A Spoiler makes an enemy.
+      if (c.play === 'spoiler' && c.rivals.length) c.rivals.reduce((a, b) => (b.appeal > a.appeal ? b : a)).rival.provoked = true;
     }
   }
   return ctx;
@@ -202,7 +172,9 @@ export function ageShows(s: GameState, ctx: WeekContext): void {
     const decay = formatById(show.formatId).decay
       * (1 + NOVELTY.saturation * saturation(s, show))
       * (res.rerun ? NOVELTY.rerunDecay : 1)
-      * (show.classic ? NOVELTY.classicDecay : 1);
+      * (show.classic ? NOVELTY.classicDecay : 1)
+      * (res.play === 'event' ? PLAY.eventDecay : 1)
+      * (s.playbook.active.includes('slow-burn') ? (res.won ? 0 : PLAY.slowBurnLoss) : 1);
     show.novelty = Math.max(0, round1(show.novelty - decay));
     show.history.push({ week: s.week, year: s.year, slot: res.slot, viewers: res.viewers, share: res.share });
     if (show.history.length > SHOW_HISTORY_CAP) show.history.splice(0, show.history.length - SHOW_HISTORY_CAP);
@@ -217,7 +189,7 @@ export function ageShows(s: GameState, ctx: WeekContext): void {
     }
     show.hype = Math.round(show.hype * HYPE_FADE);
     if (!res.rerun) {
-      show.episodesLeft -= 1;
+      show.episodesLeft = Math.max(0, show.episodesLeft - (res.play === 'event' ? 2 : 1));
       if (show.episodesLeft === 0) {
         settleSeasonIp(s, show);
         addNews(s, `"${show.name}" airs its ${show.episodesTotal > 1 ? 'season finale' : 'premiere night'}. Renew it, rerun it or rest it.`, 'neutral');
@@ -393,9 +365,12 @@ export function simulateWeek(s: GameState): void {
   const sponsors = paySponsors(s, ctx);
   settleWeek(s, ctx, sponsors);
   trackShares(s, ctx);
+  trackSeason(s, ctx.slots);
+  s.plays = [];
   studioWeek(s);
   awardSeason(s);
   nextWeek(s, ctx);
+  turnSeason(s);
   maybeGrant(s);
   checkBankruptcy(s);
   trackMission(s);

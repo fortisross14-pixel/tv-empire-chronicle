@@ -30,7 +30,11 @@ export * from './data/missions';
 export * from './data/buildings';
 export { footprint, placementProblem, buildCost, upgradeCost, capacityOf, stageUse, occupants, priceOf } from './lot';
 export {
-  campaignOpen, sandboxOpen, lockReason, goalsOf, primeShares, rankOf, sandboxLockReason, goalLabel, goalProgress, goalReached, missionWeeksLeft, emptyProfile,
+  campaignOpen, totalStars, sandboxOpen, lockReason, goalsOf, primeShares, rankOf, sandboxLockReason, goalLabel, goalProgress, goalReached, missionWeeksLeft, emptyProfile,
   type Profile,
 } from './mission';
 export { storageHealth } from './storage';
+export * from './data/playbook';
+export { LUCK, LANE, forecastWeek, forecastWith, laneOf, oddsBand, playIn, slotAfter, specialtyOf, ODDS_LABEL, type Forecast, type Lane, type OddsBand } from './contest';
+export { activePlays, canChangePlaybook, playCost, playProblem, playsLeft, strongestRival } from './playbook';
+export { pledgeStars, pledgeTargets, seasonLabelAt, seasonWeeks, seasonsOn } from './season';

@@ -2,6 +2,7 @@
 // state must still make sense. Catches broken references, NaN money and bad saves early.
 import {
   airWeek, answerEvent, buyPack, cancelShow, createShow, postShow, releaseShow, shootScript, writeScript, dismissFinished, dismissReveal, newMissionGame, openPack, scheduleShow, SAVE_VERSION,
+  finishReport, playCard, pledgeSeason, setPlaybook, undoPlay,
 } from './game';
 import { GameError } from './errors';
 import { projectPeople } from './production';
@@ -10,6 +11,8 @@ import { topicsForFormat } from './data/topics';
 import { rightsById } from './data/rights';
 import { slotsOf } from './schedule';
 import { migrate } from './save';
+import { PLAYBOOK, PLAYBOOK_ROOM } from './data/playbook';
+import { canChangePlaybook, playsLeft } from './playbook';
 import { capacityOf, footprint, occupants } from './lot';
 import type { GameState } from './types';
 
@@ -40,6 +43,10 @@ function check(s: GameState, where: string) {
   }
   for (const r of s.rights) if (!rightsById(r.defId)) fail(`unknown rights ${r.defId}`);
   if (s.mission && s.mission.met.length !== (s.mission.custom?.goals.length ?? s.mission.met.length)) fail('mission goals out of step');
+  if (playsLeft(s) < 0) fail('more plays than allowed');
+  for (const p of s.plays) if (!slots.includes(p.slot) || (p.showId && s.schedule[p.slot] !== p.showId)) fail(`stale play ${p.card} in ${p.slot}`);
+  if (s.playbook.active.some((id) => !s.playbook.owned.includes(id)) || s.playbook.active.length > PLAYBOOK_ROOM[s.tier]) fail('playbook out of step');
+  if (s.season && s.season.endsAt <= s.year * 52 + s.week) fail('season should have ended');
   // The lot: buildings inside it, never overlapping; no building over capacity.
   const tiles = new Set<string>();
   for (const b of s.lot.buildings) {
@@ -102,6 +109,13 @@ function playRandomly(start: GameState, seed: number, weeks: number): GameState 
       const slot = slots[Math.floor(r() * slots.length)];
       tryDo(() => scheduleShow(s, slot, r() < 0.2 ? null : things[Math.floor(r() * things.length)]));
     }
+    // Seasons and plays: any legal choice, and some illegal ones.
+    if (s.seasonReport) s = finishReport(s, s.seasonReport.cards[Math.floor(r() * s.seasonReport.cards.length)] ?? null);
+    if (s.season && !s.season.pledge && r() < 0.7) s = pledgeSeason(s, s.season.offers[Math.floor(r() * s.season.offers.length)]);
+    if (canChangePlaybook(s)) tryDo(() => setPlaybook(s, s.playbook.owned.filter(() => r() < 0.6)));
+    for (let k = 0; k < 3; k++) tryDo(() => playCard(s, slots[Math.floor(r() * slots.length)], PLAYBOOK[Math.floor(r() * PLAYBOOK.length)].id));
+    if (r() < 0.2 && s.plays.length) tryDo(() => undoPlay(s, s.plays[0].slot));
+    check(s, `seed ${seed} before week ${w}`);
     if (r() < 0.03 && s.shows.length) tryDo(() => cancelShow(s, s.shows[Math.floor(r() * s.shows.length)].id));
     s = airWeek(s);
     check(s, `seed ${seed} week ${w}`);
@@ -120,6 +134,8 @@ test.each([
     const start = mission === 'sandbox-hard'
       ? newMissionGame(seed, 'Fuzz', null, { difficulty: 'hard', goals: ['state'] })
       : newMissionGame(seed, 'Fuzz', mission);
+    // The whole playbook, so every play and rule is exercised.
+    if (seed === 12) start.playbook.owned = PLAYBOOK.map((c) => c.id);
     check(start, 'start');
     playRandomly(start, seed, 40);
   }

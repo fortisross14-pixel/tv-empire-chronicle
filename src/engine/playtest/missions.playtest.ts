@@ -7,7 +7,7 @@
 import { test } from 'vitest';
 import {
   airWeek, answerEvent, buySportsRights, keepPackCards, buyPack, createShow, dismissReveal, expandToNational, expandToState, licenseGaps, newMissionGame,
-  openPack, scheduleShow, signAffiliate, usePromo, useSponsor, cancelShow, ackMission, nextLicense, upgradeBuilding, buildBuilding,
+  openPack, scheduleShow, signAffiliate, usePromo, useSponsor, cancelShow, ackMission, finishReport, pledgeSeason, playCard, setPlaybook, nextLicense, upgradeBuilding, buildBuilding,
 } from '../game';
 import { formatById, AREAS, AREA_SKILL } from '../data/formats';
 import { leadRole, roleScore, rolesFor } from '../data/roles';
@@ -16,7 +16,9 @@ import { inSeason, weeksToSeasonStart } from '../data/rights';
 import { IP_PACK_PRICE, ipPool } from '../packs';
 import { topicById } from '../data/topics';
 import { LEVELS, TIER_COST, freshIdeas, levelsFor, previewPlan, projectPeople, type ShowPlan } from '../production';
-import { appeal } from '../appeal';
+import { contestIn, forecastWeek } from '../contest';
+import { playCost, playProblem, playsLeft } from '../playbook';
+import { PLAYBOOK_ROOM, cardById } from '../data/playbook';
 import { slotParts, slotsOf, AIRINGS, CPM, HUT, affiliateCost, AFFILIATE_MAX } from '../schedule';
 import { networkById } from '../data/network';
 import { rightsById } from '../data/rights';
@@ -114,6 +116,23 @@ function bestPlan(s: GameState, renewId: string | null): ShowPlan | null {
 
 const slotValue = (slot: SlotId) => { const { block, part } = slotParts(slot); return HUT[block][part] * AIRINGS[block] * CPM[part]; };
 
+/** Plays and playbook, like a player with some reputation to spare. */
+function plays(s: GameState, saving: boolean, buffer: number): GameState {
+  const f = forecastWeek(s);
+  const lic = nextLicense(s);
+  const order = slotsOf(s).filter((x) => f[x].odds > 0.08 && f[x].odds < 0.7).sort((a, b) => Math.abs(f[a].odds - 0.4) - Math.abs(f[b].odds - 0.4));
+  for (const card of ['raid', 'event', 'spoiler', 'live', 'marathon']) for (const slot of order) {
+    if (playsLeft(s) <= 0) return s;
+    if (playProblem(s, slot, card)) continue;
+    const cost = playCost(s, cardById(card), slot);
+    if (s.cash - cost.cash < buffer * (card === 'raid' ? 3 : 2) || (saving && cost.cash > 0)) continue;
+    if (cost.rep && lic && s.reputation - cost.rep < Math.min(lic.reputation + 2, 25)) continue;
+    if (card === 'live' && f[slot].odds > 0.35) continue;
+    s = playCard(s, slot, card);
+  }
+  return s;
+}
+
 function schedule(s: GameState, preferMovies: boolean): GameState {
   const slots = [...slotsOf(s)].sort((a, b) => slotValue(b) - slotValue(a));
   const used = new Set<string>();
@@ -123,11 +142,12 @@ function schedule(s: GameState, preferMovies: boolean): GameState {
     ...s.rights.filter((r) => rightsById(r.defId).kind === 'film').map((r) => { const d = rightsById(r.defId); return { id: r.id, q: d.quality, n: r.novelty, f: d.fame, fid: 'movie', mult: preferMovies ? 3 : 1 }; }),
   ];
   for (const slot of slots) {
-    const { block, part } = slotParts(slot);
     let best: { id: string; v: number } | null = null;
     for (const e of entries) {
       if (used.has(e.id)) continue;
-      const v = appeal({ quality: e.q, novelty: e.n, fame: e.f, formatId: e.fid, block, part }) * e.mult;
+      // Like a player reading the odds in the Guide: the show's draw in this slot, against what is on there.
+      const c = contestIn({ ...s, plays: [], schedule: { ...s.schedule, [slot]: e.id } }, slot, null);
+      const v = c.ours * (e.fid === 'movie' && preferMovies ? 3 : 1);
       if (!best || v > best.v) best = { id: e.id, v };
     }
     if (best && best.v > 0.05) { used.add(best.id); assign[slot] = best.id; } else assign[slot] = null;
@@ -299,6 +319,14 @@ export function playState(start0: GameState, goals: Goal[], weeks: number, onWee
       }
     }
     s = schedule(s, wants(goals, 'movies') || wants(goals, 'movieWin'));
+    if (s.seasonReport) s = finishReport(s, s.seasonReport.cards[0] ?? null);
+    if (s.season?.aired === 0) {
+      if (!s.season.pledge) s = pledgeSeason(s, s.season.offers[0]);
+      // A different hand every season, like a player trying things out.
+      const own = s.playbook.owned;
+      s = setPlaybook(s, own.map((_, i) => own[(i * 3 + s.seasonCount) % own.length]).filter((x, i, a) => a.indexOf(x) === i).slice(0, PLAYBOOK_ROOM[s.tier]));
+    }
+    if (!ENV.NOPLAYS) s = plays(s, saving, buffer);
     while (s.pendingEvent) s = answerEvent(s, s.pendingEvent.choices.length - 1);
     s = airWeek(s);
     onWeek?.(s);

@@ -16,11 +16,15 @@ import { build, growLot, hasBuilding, licenseUpgrades, move, presetLot, sell, st
 import type { BuildingKind } from './types';
 import type { SandboxDifficulty } from './types';
 import { missionById } from './data/missions';
+import { TACTICS, founderById, type Tactic } from './data/playbook';
+import { choosePledge, closeReport, seasonsOn, startSeason } from './season';
+import { dropStalePlays, makePlay, setActive, takeBackPlay } from './playbook';
+import { pick } from './rng';
 
 /** A new game set up for a mission (or a plain Sandbox game without one). */
 export function newMissionGame(
   seed: number, stationName: string, missionId: string | null,
-  sandbox?: { difficulty: SandboxDifficulty; goals: string[] },
+  sandbox?: { difficulty: SandboxDifficulty; goals: string[] }, founderId?: string,
 ): GameState {
   const s = newGame(seed, stationName);
   if (missionId && missionId !== 'sandbox') applyMission(s, missionById(missionId));
@@ -32,10 +36,33 @@ export function newMissionGame(
     truck: s.rights.some((r) => rightsById(r.defId).kind === 'sports') || goalKinds.some((k) => k === 'sportsGames' || k === 'rights'),
     licensing: s.ips.some((x) => x.defId) || goalKinds.includes('ips'),
   });
+  const group = def?.group;
+  if (founderId && group !== 'beginner' && group !== 'practice') applyFounder(s, founderId);
+  if (seasonsOn(s)) startSeason(s);
   return s;
 }
 
-export const SAVE_VERSION = 17;
+/** Who starts the station: their playbook cards, and what comes with them. */
+function applyFounder(s: GameState, id: string): void {
+  const f = founderById(id);
+  s.founder = f.id;
+  s.playbook = { owned: [...f.cards], active: [...f.cards] };
+  if (f.id === 'gambler') s.cash = Math.round(s.cash * 0.75);
+  if (f.id === 'archivist') {
+    s.unopened = s.unopened.filter((p) => p.kind !== 'starter-people');
+    s.unopened.push(makePack(s, 'movies'));
+  }
+  sharkRivals(s);
+}
+
+/** The Shark's rivals come prepared, at every level. */
+function sharkRivals(s: GameState): void {
+  if (s.founder !== 'shark') return;
+  const all = Object.keys(TACTICS) as Tactic[];
+  s.rivals.forEach((r) => { r.tactics = [pick(s, all)]; });
+}
+
+export const SAVE_VERSION = 18;
 
 /** What it takes to become a State network. */
 export const STATE_LICENSE = { reputation: 40, cash: 350, fee: 250 };
@@ -94,6 +121,13 @@ export function newGame(seed: number, stationName: string): GameState {
     rivalRights: [],
     ips: [],
     rivalIps: [],
+    founder: 'regular',
+    playbook: { owned: ['event'], active: ['event'] },
+    plays: [],
+    season: null,
+    seasonReport: null,
+    seasonCount: 0,
+    bestSeason: null,
     newlyFinished: [],
     gameOver: null,
     nextId: 0,
@@ -248,7 +282,29 @@ export const scheduleShow = (state: GameState, slot: SlotId, showId: string | nu
     if (showId && s.shows.find((x) => x.id === showId)?.archived) throw new GameError('Restore the show from the archive first.');
     for (const other of slotsOf(s)) if (showId && s.schedule[other] === showId) s.schedule[other] = null;
     s.schedule[slot] = showId;
+    dropStalePlays(s);
   });
+
+// ---------- Seasons and the playbook ----------
+
+/** At the Upfront: promise the advertisers one of the season's pledges. */
+export const pledgeSeason = (state: GameState, pledgeId: string) =>
+  produce(state, (s) => choosePledge(s, pledgeId), { duringEvent: true });
+
+/** Which playbook cards to use this season. */
+export const setPlaybook = (state: GameState, cards: string[]) =>
+  produce(state, (s) => setActive(s, cards), { duringEvent: true });
+
+/** Close the season report, taking one of its playbook cards. */
+export const finishReport = (state: GameState, card: string | null) =>
+  produce(state, (s) => closeReport(s, card), { duringEvent: true });
+
+/** Make a play in a slot for the coming week. */
+export const playCard = (state: GameState, slot: SlotId, cardId: string) =>
+  produce(state, (s) => makePlay(s, slot, cardId));
+
+export const undoPlay = (state: GameState, slot: SlotId) =>
+  produce(state, (s) => takeBackPlay(s, slot));
 
 export const cancelShow = (state: GameState, showId: string) =>
   produce(state, (s) => {
@@ -258,6 +314,7 @@ export const cancelShow = (state: GameState, showId: string) =>
     if (s.projects.some((p) => p.showId === showId)) throw new GameError('A new season is in production.');
     s.shows = s.shows.filter((x) => x.id !== showId);
     for (const slot of slotsOf(s)) if (s.schedule[slot] === showId) s.schedule[slot] = null;
+    dropStalePlays(s);
     addNews(s, `${s.stationName} cancels "${show.name}".`, 'neutral');
   });
 
@@ -271,6 +328,7 @@ export const archiveShow = (state: GameState, showId: string, archived = true) =
     if (archived) {
       s.sponsorDeals = s.sponsorDeals.filter((d) => d.showId !== showId);
       for (const slot of slotsOf(s)) if (s.schedule[slot] === showId) s.schedule[slot] = null;
+      dropStalePlays(s);
       addNews(s, `"${show.name}" goes into the archive.`, 'neutral');
     } else {
       addNews(s, `"${show.name}" is back from the archive.`, 'neutral');
@@ -341,6 +399,8 @@ function moveUp(s: GameState) {
   if (gaps.length) throw new GameError(`Not yet: ${gaps.join(', ')}.`);
   s.cash = round1(s.cash - lic.fee);
   s.tier = lic.tier;
+  for (const p of [...s.plays]) if (p.card !== 'raid') takeBackPlay(s, p.slot);
+  s.plays = [];
   const old = s.schedule;
   s.schedule = emptySchedule(lic.tier);
   for (const [slot, id] of Object.entries(old) as [SlotId, string | null][]) {
@@ -348,6 +408,7 @@ function moveUp(s: GameState) {
     if (id && !s.schedule[target]) s.schedule[target] = id;
   }
   s.rivals = makeRivals(s);
+  sharkRivals(s);
   // Rival-owned rights belonged to the old competitors; they go back on the market.
   s.rivalRights = [];
   s.sweeps = { shareSum: 0, samples: 0 };
