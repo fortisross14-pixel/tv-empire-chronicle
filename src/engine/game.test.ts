@@ -473,7 +473,7 @@ describe('National network', () => {
     show.premieredAt = { week: s.week, year: s.year };
     const c = holdCeremony(s, 'glimmy')!;
     expect(c.categories.length).toBeGreaterThan(1);
-    // Crown: #1 in prime time, CHAMPION_WEEKS weeks in a row. One more #1 week wins it.
+    // Crown: #1 in prime time, CHAMPION_WEEKS weeks ahead. One more #1 week wins it.
     s.primeStreak = CHAMPION_WEEKS - 1;
     for (const r of s.rivals) for (const slot of Object.keys(r.schedule)) if (slot.endsWith('-prime')) Object.assign(r.schedule[slot as SlotId], { quality: 5, novelty: 0, fame: 0 });
     s.pendingEvent = null;
@@ -483,6 +483,6 @@ describe('National network', () => {
     const t = nationalGame(9);
     t.primeStreak = 5;
     t.pendingEvent = null;
-    expect(airWeek(t).primeStreak === 0 || airWeek(t).primeStreak === 6).toBe(true);
+    expect(airWeek(t).primeStreak === 4 || airWeek(t).primeStreak === 6).toBe(true);
   });
 });

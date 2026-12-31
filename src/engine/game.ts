@@ -17,8 +17,8 @@ import type { BuildingKind } from './types';
 import type { SandboxDifficulty } from './types';
 import { missionById } from './data/missions';
 import { TACTICS, founderById, type Tactic } from './data/playbook';
-import { choosePledge, closeReport, seasonsOn, startSeason } from './season';
-import { dropStalePlays, makePlay, setActive, takeBackPlay } from './playbook';
+import { choosePledge, closeReport, startSeason } from './season';
+import { dropStalePlays, makePlay, seasonsOn, setActive, takeBackPlay } from './playbook';
 import { pick } from './rng';
 
 /** A new game set up for a mission (or a plain Sandbox game without one). */

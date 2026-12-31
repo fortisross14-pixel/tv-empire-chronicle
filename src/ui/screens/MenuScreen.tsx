@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import {
   CITY, GROUP_LABEL, MISSIONS, TIERS, clearSave, dateLabel, goalLabel, loadProfile, loadSlots, lockReason, missionById,
-  sandboxLockReason, campaignOpen, BEGINNER_TO_UNLOCK, SANDBOX_DIFFICULTY, SANDBOX_GOALS,
+  sandboxLockReason, campaignOpen, BEGINNER_TO_UNLOCK, FOUNDERS, REHEARSAL, founderById, totalStars, SANDBOX_DIFFICULTY, SANDBOX_GOALS,
   type GameState, type LoadResult, type MissionDef, type MissionGroup, type Profile, type SandboxDifficulty,
 } from '../../engine';
 import { Sheet } from '../components/Sheet';
@@ -12,7 +12,7 @@ import { cx } from '../util';
 const Stars = ({ n }: { n: number }) => <span className="m-stars" aria-label={`${n} of 3 stars`}>{'★'.repeat(n)}<i>{'★'.repeat(3 - n)}</i></span>;
 
 /** How a new game starts: a mission, or a Sandbox with its options. */
-export type Start = { missionId: string | null; name: string; sandbox?: { difficulty: SandboxDifficulty; goals: string[] } };
+export type Start = { missionId: string | null; name: string; sandbox?: { difficulty: SandboxDifficulty; goals: string[] }; founder?: string };
 type View = 'home' | 'load' | 'missions';
 
 /**
@@ -27,7 +27,7 @@ export function MenuScreen({ onPlay }: { onPlay: (slot: number, state: GameState
   const [pending, setPending] = useState<Start | null>(null);
   const saved = slots.filter((x) => x.state).length;
   const doneCount = Object.values(profile.stars).filter((n) => n > 0).length;
-  const starCount = Object.values(profile.stars).reduce((a, b) => a + b, 0);
+  const starCount = totalStars(profile);
   const sandboxLocked = sandboxLockReason(profile);
 
   const back = <button className="btn ghost small menu-back" onClick={() => setView('home')}>← Back</button>;
@@ -54,6 +54,11 @@ export function MenuScreen({ onPlay }: { onPlay: (slot: number, state: GameState
             <button className={cx('menu-option', sandboxLocked && 'locked')} onClick={() => setSandboxOpen(true)}>
               <span className="mo-icon">{sandboxLocked ? '🔒' : '🏗️'}</span>
               <span className="mo-text"><b>Start a sandbox</b><span className="small muted">{sandboxLocked ?? 'Your station, your difficulty, your goals.'}</span></span>
+              <span className="mo-go">›</span>
+            </button>
+            <button className="menu-option" onClick={() => setPending({ missionId: REHEARSAL.id, name: 'Ellison 8' })}>
+              <span className="mo-icon">{REHEARSAL.icon}</span>
+              <span className="mo-text"><b>{REHEARSAL.title}</b><span className="small muted">Just the scheduling: 13 weeks, ten shows, beat your score.</span></span>
               <span className="mo-go">›</span>
             </button>
           </nav>
@@ -194,13 +199,35 @@ function NameField({ name, setName }: { name: string; setName: (s: string) => vo
   );
 }
 
+/** Who runs the station. More open with mission stars; each one starts a different game. */
+function FounderField({ profile, value, onChange }: { profile: Profile; value: string; onChange: (id: string) => void }) {
+  const stars = totalStars(profile);
+  const f = founderById(value);
+  return (
+    <div className="field">
+      <label id="founder-label">Who runs it?</label>
+      <div className="founders" role="radiogroup" aria-labelledby="founder-label">
+        {FOUNDERS.map((x) => (
+          <button key={x.id} role="radio" aria-checked={value === x.id} className={cx('founder', value === x.id && 'on')} disabled={stars < x.stars}
+            aria-label={stars < x.stars ? `${x.name}, needs ${x.stars} stars` : x.name} onClick={() => onChange(x.id)}>
+            <span className="f-icon">{x.icon}</span>
+            {stars < x.stars && <span className="tiny">★ {x.stars}</span>}
+          </button>
+        ))}
+      </div>
+      <p className="small"><b>{f.name}.</b> {f.text} <span className="muted">{f.catch}</span></p>
+    </div>
+  );
+}
+
 function MissionSheet({ def, profile, onClose, onStart }: { def: MissionDef; profile: Profile; onClose: () => void; onStart: (start: Start) => void }) {
   const [name, setName] = useState('Ellison 8');
+  const [founder, setFounder] = useState(FOUNDERS[0].id);
   const locked = lockReason(profile, def.id);
   const stars = profile.stars[def.id] ?? 0;
   return (
     <Sheet title={`${def.icon} ${def.title}`} onClose={onClose}
-      footer={!locked ? <button className="btn primary block" onClick={() => onStart({ missionId: def.id, name })}>Start mission</button> : undefined}>
+      footer={!locked ? <button className="btn primary block" onClick={() => onStart({ missionId: def.id, name, founder })}>Start mission</button> : undefined}>
       <div className="stack">
         <p className="tiny muted">{GROUP_LABEL[def.group]}{def.group !== 'beginner' && ' campaign'} · {def.weeks} weeks{stars > 0 && ' · '}{stars > 0 && <Stars n={stars} />}</p>
         <p>{def.brief}</p>
@@ -209,7 +236,10 @@ function MissionSheet({ def, profile, onClose, onStart }: { def: MissionDef; pro
           {def.goals.map((g, i) => <div key={i}>🎯 {goalLabel(g)}</div>)}
           <div className="muted">★ Win · ★★ with a third of the time left · ★★★ also: {goalLabel(def.bonus)}</div>
         </div>
-        {locked ? <p className="panel small">🔒 {locked}</p> : <NameField name={name} setName={setName} />}
+        {locked ? <p className="panel small">🔒 {locked}</p> : <>
+          {def.group !== 'beginner' && <FounderField profile={profile} value={founder} onChange={setFounder} />}
+          <NameField name={name} setName={setName} />
+        </>}
       </div>
     </Sheet>
   );
@@ -217,13 +247,14 @@ function MissionSheet({ def, profile, onClose, onStart }: { def: MissionDef; pro
 
 function SandboxSheet({ profile, onClose, onStart }: { profile: Profile; onClose: () => void; onStart: (start: Start) => void }) {
   const [name, setName] = useState('Ellison 8');
+  const [founder, setFounder] = useState(FOUNDERS[0].id);
   const [difficulty, setDifficulty] = useState<SandboxDifficulty>('normal');
   const [goals, setGoals] = useState<string[]>([]);
   const toggle = (id: string) => setGoals(goals.includes(id) ? goals.filter((g) => g !== id) : [...goals, id]);
   const locked = sandboxLockReason(profile);
   return (
     <Sheet title="🏗️ Sandbox" onClose={onClose}
-      footer={!locked ? <button className="btn primary block" onClick={() => onStart({ missionId: null, name, sandbox: { difficulty, goals } })}>Start sandbox</button> : undefined}>
+      footer={!locked ? <button className="btn primary block" onClick={() => onStart({ missionId: null, name, sandbox: { difficulty, goals }, founder })}>Start sandbox</button> : undefined}>
       <div className="stack">
         <p>Build your own network from scratch: Local, then State, then National. Pick a difficulty and, if you like, your own goals. No deadline.</p>
         {locked ? <p className="panel small">🔒 {locked}</p> : (
@@ -243,6 +274,7 @@ function SandboxSheet({ profile, onClose, onStart }: { profile: Profile; onClose
                 ))}
               </div>
             </div>
+            <FounderField profile={profile} value={founder} onChange={setFounder} />
             <NameField name={name} setName={setName} />
           </>
         )}

@@ -5,9 +5,8 @@ import { addNews, round1 } from './news';
 import { pick, shuffle } from './rng';
 import { absWeek } from './rights';
 import { overheadOf, slotParts } from './schedule';
-import { missionById } from './data/missions';
 import { PLAYBOOK, PLEDGES, SEASON, TACTICS, pledgeById, type Pledge, type Tactic } from './data/playbook';
-import { gainCard } from './playbook';
+import { gainCard, seasonsOn } from './playbook';
 import { slotBefore } from './contest';
 
 const LABELS = ['Winter', 'Spring', 'Summer', 'Fall'];
@@ -16,15 +15,6 @@ export const seasonLabelAt = (abs: number) => {
   const week = ((abs - 1) % 52) + 1;
   return `${LABELS[Math.floor((week - 1) / 13)]}, Year ${Math.floor((abs - 1) / 52)}`;
 };
-
-/** Seasons start once a first show has aired, and stay out of the Beginner missions. */
-export function seasonsOn(s: GameState): boolean {
-  if (!s.shopUnlocked) return false;
-  const run = s.mission;
-  if (!run || run.custom || run.status !== 'playing') return true;
-  const group = missionById(run.id)?.group;
-  return group !== 'beginner' && group !== 'practice';
-}
 
 export function startSeason(s: GameState): void {
   const now = absWeek(s);

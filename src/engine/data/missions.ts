@@ -56,6 +56,8 @@ export interface MissionSetup {
   /** Multiplies every rival show's quality (above 1 = tougher rivals). */
   rivalStrength?: number;
   /** The second local station is already on the air. */
+  /** Playbook cards to start with. */
+  cards?: string[];
   bothRivals?: boolean;
   /** Starting packs are opened for you (most missions after the first few). */
   skipStarterPacks?: boolean;
@@ -252,7 +254,7 @@ export const REHEARSAL: MissionDef = {
   brief: 'Ten finished shows, two rivals, 13 weeks. No studio, no packs, no rewards: just win slots.',
   goals: [{ kind: 'wins', n: 38 }], bonus: { kind: 'wins', n: 50 },
   setup: {
-    week: 40, cash: 400, reputation: 20, rivalStrength: 1.32, skipStarterPacks: true, bothRivals: true,
+    week: 40, cash: 400, reputation: 20, rivalStrength: 1.32, skipStarterPacks: true, bothRivals: true, cards: ['event', 'live'],
     formats: ['news', 'talk', 'contest', 'reality', 'sitcom', 'series', 'documentary', 'magazine'], topics: ['local-news', 'local-life'],
     shows: [
       { name: 'Ellison Tonight', formatId: 'news', topicId: 'local-news', quality: 50, novelty: 85 },

@@ -264,9 +264,10 @@ export function trackShares(s: GameState, ctx: WeekContext): void {
   recordRivalShares(s, ctx.slots);
   s.shareHistory.push(avgShare(ctx.slots));
   if (s.shareHistory.length > SHARE_HISTORY_CAP) s.shareHistory.shift();
-  // The crown: #1 in prime time, the hours that decide a network, for CHAMPION_WEEKS weeks in a row.
+  // The crown: #1 in prime time, the hours that decide a network, CHAMPION_WEEKS weeks ahead.
+  // A week off the top takes one back: with luck in every slot, a streak would punish one bad roll.
   if (s.tier === 'national' && !s.champion) {
-    s.primeStreak = rankOf(s, true) === 1 ? (s.primeStreak ?? 0) + 1 : 0;
+    s.primeStreak = rankOf(s, true) === 1 ? (s.primeStreak ?? 0) + 1 : Math.max(0, (s.primeStreak ?? 0) - 1);
     if (s.primeStreak >= CHAMPION_WEEKS) {
       s.champion = true;
       s.milestone = 'champion';

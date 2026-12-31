@@ -6,9 +6,12 @@ type TabId = 'schedule' | 'studio' | 'cards' | 'shop';
 /** What the Home "Up next" list suggests, most urgent first. Pure: reads the state only. */
 export function buildTodos(
   state: GameState,
-  act: { openPack: (packId: string) => void; goTab: (tab: TabId) => void; newShow: () => void; shoot: (projectId: string) => void; post: (projectId: string) => void },
+  act: { openPack: (packId: string) => void; goTab: (tab: TabId) => void; newShow: () => void; shoot: (projectId: string) => void; post: (projectId: string) => void; pledge: () => void },
 ): Todo[] {
   const todos: Todo[] = [];
+  if (state.season && !state.season.pledge) {
+    todos.push({ id: 'pledge', emoji: '📋', title: 'Pick this season’s pledge', detail: state.season.aired > 0 ? 'The season is already running: every week counts.' : 'Promise the advertisers something, and choose your playbook.', onClick: act.pledge });
+  }
   for (const pack of state.unopened) {
     const people = pack.kind === 'starter-people' || pack.kind === 'people';
     const label = { starter: 'program', 'starter-people': 'people', program: 'program', people: 'people', network: 'network', movies: 'movie', ip: 'license' }[pack.kind];

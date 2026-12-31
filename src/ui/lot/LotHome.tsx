@@ -17,7 +17,7 @@ const TIER_ORDER: Tier[] = ['local', 'state', 'national'];
  * pulls up from the bottom on phones and sits at the side on tablets and laptops.
  */
 export function LotHome({
-  state, children, onBuild, onMove, onUpgrade, onSell, onWrite, onShoot, onPost, onRelease, onOpenPack, goTab, onOpenShow, goMarket,
+  state, children, onBuild, onMove, onUpgrade, onSell, onWrite, onShoot, onPost, onRelease, onPledge, onOpenPack, goTab, onOpenShow, goMarket,
 }: {
   state: GameState;
   children: ReactNode;
@@ -33,6 +33,8 @@ export function LotHome({
   onPost: (projectId: string) => void;
   /** The last step for a finished show (tower): poster and marketing, then the Guide. */
   onRelease: (showId: string) => void;
+  /** Choose the season's pledge. */
+  onPledge: () => void;
   onOpenPack: (packId: string) => void;
   /** Open a part of the Market (the office and its annexes lead there). */
   goMarket: (tab: 'packs' | 'movies' | 'sports' | 'ip') => void;
@@ -93,6 +95,9 @@ export function LotHome({
               <button className="btn primary lot-pack" onClick={() => onOpenPack(state.unopened[0].id)}>
                 🎁 Open your pack{state.unopened.length > 1 ? ` (${state.unopened.length})` : ''}
               </button>
+            )}
+            {state.unopened.length === 0 && state.season && !state.season.pledge && (
+              <button className="btn primary lot-pack" onClick={onPledge}>📋 Pick your pledge</button>
             )}
           </div>
         )}

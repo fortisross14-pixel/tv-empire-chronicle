@@ -18,6 +18,8 @@ Status: agreed. Waves 0–1 are built (see §13).
 
 ## 2. The weekly loop (1 turn = 1 week, 52 weeks/year)
 
+Why the loop works, and the season and career loops around it: [`GAME_LOOPS.md`](GAME_LOOPS.md).
+
 1. **Plan** — drag show cards into next week's slots.
 2. **Make** — studio projects advance through Script → Production → Post.
 3. **Air** — press *Air Week*; slot-by-slot ratings reveal vs rivals, money in/out.
@@ -270,7 +272,7 @@ lineup, shares, trend, rights owned and slots won against you.
 - **Scaling (balance pass):** running costs Local $7K, State $38K, National $160K × reach;
   production ×1.8 at State, ×2.5 at National; affiliates $500K + $250K each; licenses
   State $350K/rep 40 (fee $250K), National $4M/rep 60 (fee $2.5M), each with a free movie
-  pack. Reputation from airing is scaled per slot. The #1 crown: 26 weeks in a row at #1
+  pack. Reputation from airing is scaled per slot. The #1 crown: 26 weeks ahead (each week off the top takes one back) at #1
   in prime time. Numbers and measurements: docs/audits/2026-11-11-balance.md.
 
 ## 9. Start and unlock order

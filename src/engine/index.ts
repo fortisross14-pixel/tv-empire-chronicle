@@ -36,5 +36,5 @@ export {
 export { storageHealth } from './storage';
 export * from './data/playbook';
 export { LUCK, LANE, forecastWeek, forecastWith, laneOf, oddsBand, playIn, slotAfter, specialtyOf, ODDS_LABEL, type Forecast, type Lane, type OddsBand } from './contest';
-export { activePlays, canChangePlaybook, playCost, playProblem, playsLeft, strongestRival } from './playbook';
-export { pledgeStars, pledgeTargets, seasonLabelAt, seasonWeeks, seasonsOn } from './season';
+export { activePlays, canChangePlaybook, playCost, playProblem, playsLeft, playsOn, seasonsOn, strongestRival } from './playbook';
+export { pledgeProgress, pledgeStars, pledgeTargets, seasonLabelAt, seasonWeeks } from './season';

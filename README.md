@@ -13,7 +13,7 @@ it opens full screen, works offline (the whole game and its art are cached) and 
 "New version ready" banner when an update is published. Phones play in portrait, tablets
 in landscape.
 
-The full design is in [`docs/DESIGN.md`](docs/DESIGN.md).
+The full design is in [`docs/DESIGN.md`](docs/DESIGN.md); the week, season and career loops are in [`docs/GAME_LOOPS.md`](docs/GAME_LOOPS.md).
 
 ## How to play
 

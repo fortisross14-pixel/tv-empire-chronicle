@@ -238,6 +238,7 @@ const BY_ID = Object.fromEntries(EVENTS.map((e) => [e.id, e]));
 
 /** Maybe start an event this week. At most one at a time, with a cooldown. */
 export function maybeStartEvent(s: GameState): void {
+  if (s.mission?.id === 'rehearsal') return; // only the scheduling, nothing else
   if (s.pendingEvent) return;
   if (s.eventCooldown > 0) {
     s.eventCooldown -= 1;

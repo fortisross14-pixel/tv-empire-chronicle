@@ -225,6 +225,13 @@ describe('between games', () => {
     expect(s.shows).toHaveLength(10);
     expect(s.rivals).toHaveLength(2);
     expect(s.unopened).toHaveLength(0);
+    // It always runs its 13 weeks, even once the goal is met, and never opens a season.
+    let r = structuredClone(s);
+    slotsOf(r).forEach((slot, i) => { r.schedule[slot] = r.shows[i].id; });
+    r.mission!.counters = { g0: 60, gbonus: 60 };
+    for (let i = 0; i < 13; i++) { expect(r.mission!.status).toBe('playing'); r = quick(airWeek(r)); }
+    expect(r.mission!.status).toBe('won');
+    expect(quick(airWeek(r)).season).toBeNull();
   });
 
   test('a save from before seasons loads and joins in after its next week', () => {

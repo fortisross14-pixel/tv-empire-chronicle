@@ -968,3 +968,113 @@ button.card:active:not(:disabled), button.poster:active, .todo:active:not(:disab
 .rarity-tag.rare { background: var(--rare); }
 .rarity-tag.epic { background: var(--epic); }
 .rarity-tag.legend { background: var(--legend); }
+
+/* ================= Odds, plays and seasons ================= */
+.odds { display: inline-flex; align-items: center; justify-content: center; min-width: 40px; padding: 2px 7px; border-radius: 8px; font-size: 13px; font-weight: 900; font-variant-numeric: tabular-nums; background: var(--tile-2); color: var(--text-2); }
+.odds.big { min-width: 58px; padding: 8px 8px; font-size: 19px; border-radius: 12px; }
+.odds.sure { background: var(--good); color: #0b2b1d; }
+.odds.likely { background: rgba(91, 227, 161, .22); color: var(--good); }
+.odds.toss { background: rgba(255, 199, 90, .22); color: var(--warn); }
+.odds.long { background: rgba(255, 107, 129, .22); color: #ff9aa9; }
+.odds.none { background: var(--bg); color: var(--text-3); }
+.odds-wrap { position: relative; display: inline-flex; }
+.odds-delta { position: absolute; right: calc(100% + 4px); top: 3px; font-style: normal; font-weight: 900; font-size: 13px; pointer-events: none; animation: oddsDelta 1.3s both; text-shadow: 0 1px 4px var(--bg); }
+.odds-delta.up { color: var(--good); }
+.odds-delta.down { color: var(--bad); }
+@keyframes oddsDelta { 0% { opacity: 0; transform: translateX(8px) scale(.7); } 18% { opacity: 1; transform: scale(1.2); } 70% { opacity: 1; transform: scale(1); } 100% { opacity: 0; } }
+
+/* A show lands in its slot: squash, overshoot, settle. Two names so it can replay. */
+.slot.landed-a { animation: landA .34s cubic-bezier(.2, .9, .3, 1.3); }
+.slot.landed-b { animation: landB .34s cubic-bezier(.2, .9, .3, 1.3); }
+@keyframes landA { 0% { transform: scale(1.09, .9); box-shadow: 0 0 0 3px var(--focus); } 55% { transform: scale(.97, 1.03); } 100% { transform: scale(1); box-shadow: 0 0 0 3px transparent; } }
+@keyframes landB { 0% { transform: scale(1.09, .9); box-shadow: 0 0 0 3px var(--focus); } 55% { transform: scale(.97, 1.03); } 100% { transform: scale(1); box-shadow: 0 0 0 3px transparent; } }
+.slot-part { align-items: center; }
+.slot .odds-wrap { flex: none; }
+.slot .row .grade { margin-left: 0; }
+.result-foot { column-gap: 6px; row-gap: 3px; }
+.slot.has-play { box-shadow: inset 0 0 0 2px var(--info); }
+.slot.threat { box-shadow: inset 0 0 0 2px var(--bad); }
+.slot.has-play:hover, .slot.has-play:focus-visible, .slot.threat:hover, .slot.threat:focus-visible { box-shadow: 0 0 0 3px var(--focus); }
+.play-tag { font-size: 11px; font-weight: 800; color: var(--info); }
+.play-tag.bad { color: #ff9aa9; }
+.lane { font-size: 11px; font-weight: 700; color: var(--text-3); }
+.lane.open { color: var(--good); }
+.lane.weaker { color: #ff9aa9; }
+.moved { font-style: normal; font-weight: 800; color: var(--text-2); }
+.moved.hot { color: var(--warn); }
+.guide-sum { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; font-size: 14px; color: var(--text-2); }
+.guide-sum b { color: var(--text); font-size: 17px; font-variant-numeric: tabular-nums; }
+.plays-left { font-size: 13px; font-weight: 800; color: var(--text-3); }
+.plays-left.ready { color: var(--info); }
+
+/* Slot picker */
+.now-here { display: grid; gap: 12px; padding: 14px; border-radius: var(--r-tile); background: var(--tile); }
+.pick-row { display: grid; grid-template-columns: 66px minmax(0, 1fr); gap: 10px; align-items: start; }
+.pick-why { display: grid; gap: 4px; justify-items: center; text-align: center; padding-top: 8px; }
+.pick-card { min-width: 0; }
+.play-btn { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 8px 12px; border-radius: 14px; background: var(--tile-2); text-align: left; }
+.play-btn:active:not(:disabled) { transform: scale(.98); }
+.play-btn:disabled { opacity: .55; }
+.play-btn:hover:not(:disabled) { box-shadow: 0 0 0 3px var(--focus); }
+.pl-icon { font-size: 24px; }
+.pl-main { display: grid; flex: 1; min-width: 0; }
+.pl-side { display: grid; justify-items: end; font-variant-numeric: tabular-nums; }
+.pl-side b { font-size: 17px; }
+.play-made { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 14px; box-shadow: inset 0 0 0 2px var(--info); animation: pop .3s both; }
+
+/* Season */
+.season-bar { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 14px; border-radius: 14px; background: var(--tile); text-align: left; }
+.season-bar:hover { box-shadow: 0 0 0 3px var(--focus); }
+.season-bar.todo-now { box-shadow: inset 0 0 0 2px var(--warn); }
+.sb-icon { font-size: 26px; }
+.sb-main { flex: 1; min-width: 0; display: grid; gap: 6px; }
+.season-bar .go { font-size: 20px; color: var(--text-3); }
+.pledge-bar { position: relative; padding-bottom: 18px; margin-right: 10px; }
+.pb-track { position: relative; height: 8px; border-radius: 999px; background: var(--bg); overflow: hidden; }
+.pb-track i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--accent); border-radius: 999px; transition: width .5s cubic-bezier(.2, .8, .2, 1); }
+.pb-track i.gain { background: var(--good); border-radius: 0 999px 999px 0; animation: gainIn .6s .5s both; transform-origin: left; }
+@keyframes gainIn { from { transform: scaleX(0); } }
+.pb-mark { position: absolute; top: 6px; transform: translateX(-50%); font-size: 12px; line-height: 1.2; color: var(--text-3); white-space: nowrap; }
+.pb-mark small { font-size: 11px; font-weight: 700; margin-left: 1px; }
+.pb-mark.on { color: #ffd23f; }
+.s-stars { color: #ffd23f; letter-spacing: 1px; }
+.s-stars i { font-style: normal; color: var(--tile-2); }
+.book-card { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px; border-radius: 14px; background: var(--tile); text-align: left; }
+.book-card:hover:not(:disabled) { box-shadow: 0 0 0 3px var(--focus); }
+.book-card.on { box-shadow: inset 0 0 0 3px var(--accent); background: var(--tile-2); }
+.book-card:disabled:not(.on) { opacity: .5; }
+.bk-icon { font-size: 28px; }
+.bk-main { display: grid; gap: 1px; flex: 1; min-width: 0; }
+.bk-kind { font-size: 11px; font-weight: 800; color: var(--text-3); align-self: start; }
+.season-score { display: grid; gap: 10px; text-align: center; }
+.season-score .pledge-bar { margin: 0 12px; }
+.ss-stars { font-size: 54px; line-height: 1; color: var(--tile-2); }
+.ss-stars span { display: inline-block; }
+.ss-stars span.on { color: #ffd23f; animation: starSlam .4s cubic-bezier(.2, .9, .3, 1.3) both; }
+@keyframes starSlam { 0% { opacity: 0; transform: scale(2.2) rotate(-18deg); } 100% { opacity: 1; transform: none; } }
+.kpis.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.kpis.three .value.snug { font-size: 18px; line-height: 33px; }
+.rival-answer.learned { box-shadow: inset 4px 0 0 var(--bad); }
+
+/* Week results */
+.week-pips { display: grid; gap: 8px; justify-items: center; }
+.week-pips b { font-size: 18px; }
+.pips { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.pips i { width: 16px; height: 16px; border-radius: 5px; background: var(--tile-2); animation: pop .35s both; }
+.pips i.none { background: transparent; box-shadow: inset 0 0 0 2px var(--tile-2); }
+.pips i.won { background: var(--good); }
+.pips i.upset { background: #ffd23f; }
+.result-row.upset { box-shadow: inset 0 0 0 2px #ffd23f; }
+.result-row .upset-stamp { background: #ffd23f; color: #2b1750; font-size: 13px; animation: stamp .4s .35s cubic-bezier(.2, .9, .3, 1.3) both; }
+@keyframes stamp { 0% { opacity: 0; transform: scale(2.4) rotate(-14deg); } 100% { opacity: 1; transform: rotate(-4deg); } }
+.season-week { display: grid; gap: 8px; }
+.star-up { font-weight: 800; animation: pop .4s 1s both; }
+
+/* Founders */
+.founders { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.founder { display: grid; align-content: center; justify-items: center; min-height: 58px; border-radius: 14px; background: var(--tile); }
+.founder .f-icon { font-size: 26px; }
+.founder.on { background: var(--tile-2); box-shadow: inset 0 0 0 3px var(--accent); }
+.founder:disabled .f-icon { opacity: .35; }
+.founder:disabled .tiny { color: var(--text-2); }
+@media (prefers-reduced-motion: reduce) { .odds-delta { display: none; } }

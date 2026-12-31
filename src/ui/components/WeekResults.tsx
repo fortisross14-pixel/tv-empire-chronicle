@@ -1,11 +1,19 @@
 import { useEffect, useState } from 'react';
-import { grade, slotLabel, type GameState, type WeekResult } from '../../engine';
+import { cardById, grade, pledgeProgress, slotLabel, type GameState, type SlotResult, type WeekResult } from '../../engine';
 import { Sheet } from './Sheet';
 import { Ticker } from './Ticker';
+import { SeasonWeek } from './Season';
+import { oddsText } from './Odds';
 import { cx, gradeClass, money, pct, signedMoney, viewers } from '../util';
 
 export function WeekResults({ result, state, onClose }: { result: WeekResult; state: GameState; onClose: () => void }) {
-  const ordered = [...result.slots].sort((a, b) => Number(!!b.showId) - Number(!!a.showId));
+  // Upsets first, then the closest calls: what the week was about. Filler goes last.
+  const weight = (r: SlotResult) => (!r.kind ? 3 : r.upset ? 0 : 1 + Math.abs((r.odds ?? 1) - 0.5));
+  const ordered = [...result.slots].sort((a, b) => weight(a) - weight(b));
+  const won = result.slots.filter((r) => r.won).length;
+  // Once a season has closed, its report tells the rest.
+  const pledge = state.season && state.season.aired > 0 ? state.season.pledge : null;
+  const gain = pledge ? pledgeProgress(state, pledge, result.slots) : 0;
   // A quick ripple; long lists must not keep rows invisible for seconds.
   const delay = (i: number) => ({ animationDelay: `${Math.min(i, 8) * 0.06}s` });
   // New shows first hear from the public and the critics; then come the week's numbers.
@@ -24,10 +32,17 @@ export function WeekResults({ result, state, onClose }: { result: WeekResult; st
   return (
     <Sheet title="Ratings are in! 📊" onClose={onClose} footer={<button className="btn primary" onClick={onClose}>Continue</button>}>
       <div className="stack">
+        <div className="week-pips">
+          <b>{won === 0 ? 'No slots won' : `You won ${won} of ${result.slots.length} slots`}</b>
+          <div className="pips" aria-hidden="true">
+            {result.slots.map((r, i) => <i key={r.slot} className={cx(r.upset ? 'upset' : r.won ? 'won' : !r.kind && 'none')} style={{ animationDelay: `${0.15 + i * 0.07}s` }} />)}
+          </div>
+        </div>
+        {pledge && <SeasonWeek state={state} gain={gain} />}
         {ordered.map((r, i) => (
-          <div key={r.slot} className="result-row" style={delay(i)}>
+          <div key={r.slot} className={cx('result-row', r.upset && 'upset')} style={delay(i)}>
             <div>
-              <div className="where">{slotLabel(r.slot)}</div>
+              <div className="where">{slotLabel(r.slot)}{r.kind && r.odds !== undefined && <span className="muted">, {oddsText(r.odds)} to win</span>}</div>
               <div className="name">
                 {r.showName}{r.premiere && ' ✨'}{r.rerun && <span className="muted small"> (rerun)</span>}
               </div>
@@ -48,11 +63,13 @@ export function WeekResults({ result, state, onClose }: { result: WeekResult; st
                 <div className="review"><span className="score crit">{r.reviews.critics}</span><span><b>Critics</b><br />{r.reviews.criticQuote} <i className="muted">— {r.reviews.outlet}</i></span></div>
               </div>
             )}
-            <div className="row tiny muted" style={{ gridColumn: '1 / -1' }}>
+            <div className="row wrap tiny muted result-foot" style={{ gridColumn: '1 / -1' }}>
+              {r.play && <span className="chip info">{cardById(r.play).icon} {cardById(r.play).name}</span>}
               {r.sponsorPay ? <span className="chip good">Sponsor +{money(r.sponsorPay)}</span> : null}
               <span>You {pct(r.share)}</span>
               {r.rivals.map((rv) => <span key={rv.id}>· {rv.short} {pct(rv.share)} <i>“{rv.name}”</i></span>)}
-              {r.won && <span className="win" style={{ marginLeft: 'auto' }}>WIN</span>}
+              {r.upset ? <span className="win upset-stamp" style={{ marginLeft: 'auto' }}>UPSET</span>
+                : r.won && <span className="win" style={{ marginLeft: 'auto' }}>WIN</span>}
             </div>
           </div>
         ))}

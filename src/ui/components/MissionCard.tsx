@@ -41,19 +41,20 @@ export function MissionResult({ state, onContinue, onRetry, onMenu }: { state: G
   const def = goalsOf(run);
   const won = run.status === 'won' && !state.gameOver;
   const sandbox = !!run.custom;
+  const rehearsal = run.id === 'rehearsal';
   return (
-    <Sheet title={won ? (sandbox ? 'Goals complete!' : 'Mission complete!') : state.gameOver ? 'Off the air' : 'Time is up'}
+    <Sheet title={rehearsal ? `${run.counters.g0 ?? 0} slots won` : won ? (sandbox ? 'Goals complete!' : 'Mission complete!') : state.gameOver ? 'Off the air' : 'Time is up'}
       footer={<>
         <button className="btn ghost" onClick={onMenu}>Menu</button>
-        {!won && <button className="btn primary" onClick={onRetry}>Try again</button>}
-        {won && <button className="btn primary" onClick={onContinue}>Keep playing</button>}
+        {(!won || rehearsal) && <button className="btn primary" onClick={onRetry}>{rehearsal ? 'Another 13 weeks' : 'Try again'}</button>}
+        {won && !rehearsal && <button className="btn primary" onClick={onContinue}>Keep playing</button>}
       </>}>
       {won && <Confetti />}
       <div className="milestone">
         <div className="big">{won ? '🏆' : '📉'}</div>
         <p><b>{def.icon} {def.title}</b></p>
         {won && !sandbox && <div className="result-stars">{'★'.repeat(run.stars)}<i>{'★'.repeat(3 - run.stars)}</i></div>}
-        <p className="small muted">{won && sandbox ? 'Every goal you set is done. Your network keeps running for as long as you like.' : won
+        <p className="small muted">{rehearsal ? (won ? 'You read the Guide well. Try to beat your score.' : 'Look for open lanes and save your best shows for close calls.') : won && sandbox ? 'Every goal you set is done. Your network keeps running for as long as you like.' : won
           ? `${run.stars === 3 ? 'Perfect!' : run.stars === 2 ? 'Great work.' : 'Done!'} New missions may be open on the map. You can keep running this station too.`
           : state.gameOver ?? 'The deadline passed before every goal was met. Try a different plan!'}</p>
         <div className="panel stack-sm small" style={{ textAlign: 'left' }}>

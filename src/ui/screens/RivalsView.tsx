@@ -1,5 +1,5 @@
 import {
-  DAYPART_ICON, DAYPART_LABEL, DAY_BLOCK_LABEL, TIERS, formatById, grade, rightsById,
+  DAYPART_ICON, DAYPART_LABEL, DAY_BLOCK_LABEL, TACTICS, TIERS, slotLabel, formatById, grade, rightsById,
   type GameState, type SlotId,
 } from '../../engine';
 import { rivalDef } from '../../engine/rivals';
@@ -23,7 +23,7 @@ export function RivalsView({ state }: { state: GameState }) {
   return (
     <div className="stack">
       <div className="panel small">
-        Your average share last week: <b>{pct(ours)}</b>. Rivals cancel flops, renew hits and move strong shows in against slots you dominate.
+        Your average share last week: <b>{pct(ours)}</b>. Rivals learn a new tactic each time you keep a pledge with two stars or more.
       </div>
       {state.rivals.map((rival) => {
         const def = rivalDef(rival.id);
@@ -43,6 +43,13 @@ export function RivalsView({ state }: { state: GameState }) {
               <div className="kpi flat"><div className="label">Beat you</div><div className="value">{rival.winsVsYou}</div><div className="delta muted">slots this year</div></div>
               <div className="kpi flat"><div className="label">Trend</div><Spark values={rival.history} color={rival.color} /></div>
             </div>
+            {rival.tactics?.map((t) => (
+              <div key={t} className="panel flat small rival-answer learned">
+                <b>{TACTICS[t].icon} {TACTICS[t].name}</b>
+                <div>{TACTICS[t].text} <span className="muted">{TACTICS[t].answer}</span></div>
+              </div>
+            ))}
+            {rival.threat && <div className="small neg">🗯️ This week it targets {slotLabel(rival.threat)}.</div>}
             {rights.length > 0 && (
               <div className="row wrap small">
                 <span className="muted">Rights:</span>

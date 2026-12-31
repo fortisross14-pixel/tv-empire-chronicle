@@ -5,12 +5,24 @@ import { GameError } from './errors';
 import { addNews, round1 } from './news';
 import { newId } from './people';
 import { formatById } from './data/formats';
+import { missionById } from './data/missions';
 import { PLAY, PLAYBOOK_ROOM, PLAYS_PER_WEEK, cardById, type PlaybookCard } from './data/playbook';
 import { contestIn, playIn, slotAfter } from './contest';
 import { makeRivalShow } from './rivals';
 import { rivalSportsInSlot, sportsInSlot } from './rights';
 import { overheadOf, slotsOf } from './schedule';
 import { clamp } from './rng';
+
+/** Seasons start once a first show has aired, and stay out of the Beginner missions and Rehearsal. */
+export function seasonsOn(s: GameState): boolean {
+  if (!s.shopUnlocked) return false;
+  const run = s.mission;
+  if (!run || run.custom || run.status !== 'playing') return !run || run.id !== 'rehearsal';
+  const group = missionById(run.id)?.group;
+  return group !== 'beginner' && group !== 'practice';
+}
+/** Plays come with the first season (Rehearsal is there to try them). */
+export const playsOn = (s: GameState) => !!s.season || s.mission?.id === 'rehearsal';
 
 export const playsLeft = (s: Pick<GameState, 'tier' | 'plays'>) => PLAYS_PER_WEEK[s.tier] - s.plays.length;
 export const activePlays = (s: Pick<GameState, 'playbook'>): PlaybookCard[] => s.playbook.active.map(cardById).filter((c) => c.kind === 'play');
@@ -34,6 +46,7 @@ export function playCost(s: GameState, card: PlaybookCard, slot?: SlotId): { rep
 export function playProblem(s: GameState, slot: SlotId, cardId: string): string | null {
   const card = cardById(cardId);
   if (!card || card.kind !== 'play' || !s.playbook.active.includes(cardId)) return 'That play is not in your playbook this season.';
+  if (!playsOn(s)) return 'Plays open with your first season.';
   if (!slotsOf(s).includes(slot)) return 'That time slot is not on your schedule.';
   if (playIn(s, slot)) return 'There is already a play in this slot.';
   if (playsLeft(s) <= 0) return 'No plays left this week.';

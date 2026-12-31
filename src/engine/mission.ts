@@ -80,6 +80,7 @@ export function applyMission(s: GameState, def: MissionDef): void {
   if (x.reputation !== undefined) s.reputation = x.reputation;
   if (x.loan) { s.loan = { ...x.loan }; s.loanUsed = true; }
   if (x.shopUnlocked) s.shopUnlocked = true;
+  if (x.cards) s.playbook = { owned: [...x.cards], active: [...x.cards] };
   if (x.bothRivals) s.rivals = makeRivals(s, true);
   if (x.affiliates) s.affiliates = x.affiliates;
   if (x.houseOnly) s.unopened = s.unopened.filter((p) => p.kind !== 'starter-people');
@@ -302,6 +303,15 @@ export function trackMission(s: GameState): void {
   }
 
   const now = absWeek(s);
+  // Rehearsal is a score run: it always plays its 13 weeks, then counts the wins.
+  if (missionById(run.id)?.group === 'practice') {
+    if (now < run.deadlineAt) return;
+    const [win, best] = [def.goals[0], def.bonus];
+    const wins = run.counters[counterKey(0)] ?? 0;
+    run.status = run.met.every(Boolean) ? 'won' : 'lost';
+    if (run.status === 'won' && win.kind === 'wins' && best?.kind === 'wins') run.stars = run.bonusMet ? 3 : wins >= (win.n + best.n) / 2 ? 2 : 1;
+    return;
+  }
   if (run.met.every(Boolean)) {
     run.status = 'won';
     if (run.custom) { addNews(s, '🏁 All your Sandbox goals are done! Keep building.', 'good'); return; }

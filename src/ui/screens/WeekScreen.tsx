@@ -7,6 +7,7 @@ import {
 import { Poster, artStyle, projectPoster, showPoster } from '../components/Poster';
 import { PosterArt } from '../posters/PosterArt';
 import { autoPoster } from '../posters/library';
+import { SeasonBar } from '../components/Season';
 import { money, pct, signedMoney, viewers } from '../util';
 
 const PERIOD_EMOJI = { winter: '❄️', spring: '🌷', summer: '☀️', fall: '🍂', holidays: '🎄' } as const;
@@ -27,9 +28,9 @@ function featured(state: GameState): Featured {
 }
 
 export function WeekScreen({
-  state, todos, onMenu, onExpand, onAffiliate, onOpenShow, onNewShow, goTab,
+  state, todos, onMenu, onSeason, onExpand, onAffiliate, onOpenShow, onNewShow, goTab,
 }: {
-  state: GameState; todos: Todo[]; onMenu: () => void; onExpand: () => void; onAffiliate: () => void;
+  state: GameState; todos: Todo[]; onMenu: () => void; onSeason: () => void; onExpand: () => void; onAffiliate: () => void;
   onOpenShow: (id: string) => void; onNewShow: () => void; goTab: (tab: 'schedule' | 'studio' | 'cards' | 'shop') => void;
 }) {
   const [allNews, setAllNews] = useState(false);
@@ -45,6 +46,7 @@ export function WeekScreen({
     <div className="home-cols">
     <div className="home-main">
       <MissionCard state={state} />
+      <SeasonBar state={state} onOpen={onSeason} />
       {feat ? (
         <section className="billboard" style={artStyle(feat.show.formatId)}>
           <div className="art"><PosterArt spec={{ ...(feat.show.poster ?? autoPoster(feat.show)), frame: null }} title={feat.show.name} hideTitle /></div>
@@ -190,7 +192,7 @@ export function WeekScreen({
       {state.tier === 'national' && (
         <section className="panel stack-sm">
           <div className="section-title"><h2>{state.champion ? '👑 #1 network' : '👑 Goal: #1 network'}</h2></div>
-          <p className="small muted">Be #1 in prime time for {CHAMPION_WEEKS} weeks in a row. {!state.champion && `Streak: ${state.primeStreak ?? 0}/${CHAMPION_WEEKS}.`}</p>
+          <p className="small muted">{state.champion ? `You held prime time for ${CHAMPION_WEEKS} weeks.` : `Each week at #1 in prime time counts one, each week off it takes one back: ${state.primeStreak ?? 0}/${CHAMPION_WEEKS}.`}</p>
           {(() => {
             const p = primeShares(state);
             return (

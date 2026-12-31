@@ -3,6 +3,7 @@ import {
   GameError, airWeek, buildBuilding, moveBuilding, upgradeBuilding, sellBuilding, buildingDef, buyBusinessCard, buyPack, cancelProject, archiveShow, writeScript, shootScript, postShow, releaseShow, ackMission, newMissionGame, recordMission,
   dateLabel, dismissFinished, dismissReveal, openPack, saveGame, storageHealth, scheduleShow, useBusinessCard,
   setPoster, answerEvent, dismissCeremony, dismissMilestone, expandToState, expandToNational, signAffiliate, TIERS, releasePerson, usePromo, useSponsor, networkById, buySportsRights, moveSportsRights, keepPackCards, assignSportsTeam,
+  finishReport, playCard, pledgeSeason, setPlaybook, undoPlay, cardById,
   reachOf, SANDBOX_GOALS, type GameState, type Goal,
 } from '../engine';
 import { NewShowWizard } from './components/NewShowWizard';
@@ -29,6 +30,7 @@ import { LotHome } from './lot/LotHome';
 import { Ticker } from './components/Ticker';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { MissionResult } from './components/MissionCard';
+import { SeasonReportSheet, SeasonSheet } from './components/Season';
 import { cx, money } from './util';
 
 type Tab = 'week' | 'schedule' | 'studio' | 'cards' | 'shop';
@@ -52,7 +54,7 @@ export function App() {
     return (
       <ConfirmProvider>
         <MenuScreen key={menuKey} onPlay={(slot, state, start) => {
-          const s = state ?? newMissionGame(seed(), start?.name ?? 'Ellison 8', start?.missionId ?? null, start?.sandbox);
+          const s = state ?? newMissionGame(seed(), start?.name ?? 'Ellison 8', start?.missionId ?? null, start?.sandbox, start?.founder);
           saveGame(s, slot);
           setPlay({ slot, state: s, gen: Date.now() });
         }} />
@@ -63,7 +65,7 @@ export function App() {
   const retry = () => {
     const run = play.state.mission;
     const s = newMissionGame(seed(), play.state.stationName, run?.id ?? null,
-      run?.custom ? { difficulty: run.custom.difficulty, goals: sandboxGoalIds(run.custom.goals) } : undefined);
+      run?.custom ? { difficulty: run.custom.difficulty, goals: sandboxGoalIds(run.custom.goals) } : undefined, play.state.founder);
     saveGame(s, play.slot);
     setPlay({ slot: play.slot, state: s, gen: Date.now() });
   };
@@ -80,7 +82,9 @@ export function App() {
 function Game({ state, setState, slot, onMenu, onRetry }: {
   state: GameState; setState: (s: GameState) => void; slot: number; onMenu: () => void; onRetry: () => void;
 }) {
-  const [tab, setTab] = useState<Tab>('week');
+  const rehearsal = state.mission?.id === 'rehearsal';
+  const [tab, setTab] = useState<Tab>(rehearsal ? 'schedule' : 'week');
+  const [seasonOpen, setSeasonOpen] = useState(false);
   const [wizard, setWizard] = useState<{ renew?: string; spinoff?: string } | null>(null);
   const [prod, setProd] = useState<{ id: string; mode: 'shoot' | 'post' } | null>(null);
   const [release, setRelease] = useState<string | null>(null);
@@ -130,14 +134,21 @@ function Game({ state, setState, slot, onMenu, onRetry }: {
 
   const air = () => {
     if (state.pendingEvent) return say('Answer the event first.');
-    if (run(airWeek)) setShowResults(true);
+    if (run(airWeek)) { setSeasonOpen(false); setShowResults(true); }
   };
 
   // A finished mission: record the stars once (the profile keeps the best).
   const mission = state.mission;
   useEffect(() => {
-    if (mission?.status === 'won' && !mission.custom) recordMission(mission.id, mission.stars);
+    if (mission?.status === 'won' && !mission.custom && mission.id !== 'rehearsal') recordMission(mission.id, mission.stars);
   }, [mission?.status, mission?.id, mission?.stars]);
+  // The Upfront opens by itself once per season: when the results (and the last report) are closed.
+  const upfront = state.season && !state.season.pledge && state.season.aired === 0 && state.lastResult ? state.season.no : 0;
+  const asked = useRef(0);
+  const busy = showResults || !!state.seasonReport || !!state.reveal || !!state.ceremony || !!state.pendingEvent || !!state.milestone || state.newlyFinished.length > 0;
+  useEffect(() => {
+    if (upfront && !busy && asked.current !== upfront) { asked.current = upfront; setSeasonOpen(true); }
+  }, [upfront, busy]);
   const showMissionResult = !!mission && (mission.status !== 'playing' || !!state.gameOver) && !mission.counters.resultSeen;
 
   if (state.gameOver && !mission) {
@@ -160,10 +171,12 @@ function Game({ state, setState, slot, onMenu, onRetry }: {
     newShow: () => setWizard({}),
     shoot: (id) => setProd({ id, mode: 'shoot' }),
     post: (id) => setProd({ id, mode: 'post' }),
+    pledge: () => setSeasonOpen(true),
   });
   const scheduled = new Set(Object.values(state.schedule));
 
   const finishedShows = state.newlyFinished.map((id) => state.shows.find((s) => s.id === id)).filter(Boolean) as GameState['shows'];
+  const tabs = rehearsal ? TABS.filter((t) => t.id === 'week' || t.id === 'schedule') : TABS;
   const shopDot = state.shopUnlocked && state.cash >= 40 && state.unopened.length === 0;
   const scheduleDot = state.shows.some((s) => s.episodesLeft > 0 && !scheduled.has(s.id));
 
@@ -191,8 +204,9 @@ function Game({ state, setState, slot, onMenu, onRetry }: {
             onSell={(id) => run((s) => sellBuilding(s, id), 'Sold.')}
             onWrite={() => setWizard({})} onShoot={(id) => setProd({ id, mode: 'shoot' })} onPost={(id) => setProd({ id, mode: 'post' })}
             onRelease={(id) => { if (state.shows.find((s) => s.id === id)?.released) setTab('schedule'); else setRelease(id); }}
+            onPledge={() => setSeasonOpen(true)}
             onOpenPack={(id) => run((s) => openPack(s, id))} goTab={setTab} onOpenShow={setOpenShow} goMarket={goMarket}>
-          <WeekScreen state={state} todos={todos} onMenu={onMenu}
+          <WeekScreen state={state} todos={todos} onMenu={onMenu} onSeason={() => setSeasonOpen(true)}
             onExpand={() => {
               void ask({ title: 'Buy the license?', text: 'Running costs rise a lot, but so does the audience. Make sure you have shows ready for the bigger schedule.', confirm: 'Buy license' })
                 .then((ok) => { if (ok) run(state.tier === 'local' ? expandToState : expandToNational); });
@@ -204,6 +218,9 @@ function Game({ state, setState, slot, onMenu, onRetry }: {
         {tab === 'schedule' && (
           <ScheduleScreen state={state}
             onSchedule={(slot, id) => run((s) => scheduleShow(s, slot, id))}
+            onPlay={(slot, card) => run((s) => playCard(s, slot, card), card === 'raid' ? 'It’s yours. They won’t forget it.' : undefined)}
+            onUndoPlay={(slot) => run((s) => undoPlay(s, slot))}
+            onSeason={() => setSeasonOpen(true)}
             onOpenShow={setOpenShow}
             onAssignTeam={(rid, c, t) => run((s) => assignSportsTeam(s, rid, c, t), 'Broadcast team set.')} />
         )}
@@ -234,7 +251,7 @@ function Game({ state, setState, slot, onMenu, onRetry }: {
 
       <nav className="tabbar">
         <div className="tabbar-inner">
-          {TABS.map((t) => (
+          {tabs.map((t) => (
             <button key={t.id} className={cx('tab', tab === t.id && 'active', false)} onClick={() => setTab(t.id)}>
               <span className="tab-icon">{t.icon}</span>
               {t.label}
@@ -265,10 +282,18 @@ function Game({ state, setState, slot, onMenu, onRetry }: {
       {!state.reveal && showResults && state.lastResult && (
         <WeekResults result={state.lastResult} state={state} onClose={() => setShowResults(false)} />
       )}
-      {!state.reveal && !showResults && state.ceremony && (
+      {!state.reveal && !showResults && !showMissionResult && state.seasonReport && (
+        <SeasonReportSheet state={state} onDone={(card) => run((s) => finishReport(s, card), card ? `${cardById(card).name} is in your playbook.` : undefined)} />
+      )}
+      {seasonOpen && state.season && !busy && !showMissionResult && (
+        <SeasonSheet state={state} onClose={() => setSeasonOpen(false)}
+          onPledge={(id) => run((s) => pledgeSeason(s, id))}
+          onPlaybook={(cards) => run((s) => setPlaybook(s, cards))} />
+      )}
+      {!state.reveal && !showResults && !showMissionResult && !state.seasonReport && state.ceremony && (
         <CeremonyModal ceremony={state.ceremony} national={state.tier === 'national'} onClose={() => run(dismissCeremony)} />
       )}
-      {!state.reveal && !showResults && !state.ceremony && state.pendingEvent && (
+      {!state.reveal && !showResults && !showMissionResult && !state.seasonReport && !state.ceremony && state.pendingEvent && (
         <EventModal event={state.pendingEvent} cash={state.cash} onChoose={(i) => run((s) => answerEvent(s, i))} />
       )}
       {usingCard && (
@@ -280,10 +305,10 @@ function Game({ state, setState, slot, onMenu, onRetry }: {
             if (ok) setUsingCard(null);
           }} />
       )}
-      {!state.reveal && !showResults && !state.ceremony && !state.pendingEvent && finishedShows.length > 0 && (
+      {!state.reveal && !showResults && !showMissionResult && !state.seasonReport && !state.ceremony && !state.pendingEvent && finishedShows.length > 0 && (
         <FinishedReveal shows={finishedShows} state={state} onClose={() => { run(dismissFinished); setTab('week'); }} />
       )}
-      {state.milestone === 'state' && !state.reveal && !showResults && (
+      {state.milestone === 'state' && !state.reveal && !showResults && !showMissionResult && !state.seasonReport && (
         <Sheet title="Welcome to the State! 🎉" onClose={() => run(dismissMilestone)}
           footer={<button className="btn primary" onClick={() => { run(dismissMilestone); setTab('schedule'); }}>See the new schedule</button>}>
           <div className="milestone">
@@ -302,7 +327,7 @@ function Game({ state, setState, slot, onMenu, onRetry }: {
           </div>
         </Sheet>
       )}
-      {state.milestone === 'national' && !state.reveal && !showResults && (
+      {state.milestone === 'national' && !state.reveal && !showResults && !showMissionResult && !state.seasonReport && (
         <Sheet title="Coast to coast! 🇺🇸" onClose={() => run(dismissMilestone)}
           footer={<button className="btn primary" onClick={() => { run(dismissMilestone); setTab('schedule'); }}>See the national schedule</button>}>
           <div className="milestone">
@@ -321,7 +346,7 @@ function Game({ state, setState, slot, onMenu, onRetry }: {
           </div>
         </Sheet>
       )}
-      {state.milestone === 'champion' && !state.reveal && !showResults && (
+      {state.milestone === 'champion' && !state.reveal && !showResults && !showMissionResult && !state.seasonReport && (
         <Sheet title="#1 in the nation! 👑" onClose={() => run(dismissMilestone)}
           footer={<button className="btn primary" onClick={() => run(dismissMilestone)}>Keep broadcasting</button>}>
           <div className="milestone">
