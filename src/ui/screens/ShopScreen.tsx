@@ -48,7 +48,7 @@ function PackOffer({ state, kind, art, color, title, text, onBuy }: { state: Gam
   const price = packPrice(state, kind);
   return (
     <div className="panel shop-item">
-      <div className="pack-art" style={{ background: color }}>{art}</div>
+      <div className="pack-art" style={{ background: color }}><i aria-hidden="true">{art}</i><b aria-hidden="true">{title.replace(' pack', '')}</b></div>
       <div className="stack-sm">
         <h3>{title}</h3>
         <p className="small muted">{text}</p>
@@ -137,7 +137,7 @@ export function ShopScreen({
         <div className="stack">
           {ITEMS.map((it) => <PackOffer key={it.kind} state={state} {...it} onBuy={onBuyPack} />)}
           <div className="panel shop-item">
-            <div className="pack-art" style={{ background: 'linear-gradient(160deg,#18a36b,#0e7a4f)' }}>💼</div>
+            <div className="pack-art" style={{ background: 'linear-gradient(160deg,#18a36b,#0e7a4f)' }}><i aria-hidden="true">💼</i><b aria-hidden="true">Contract</b></div>
             <div className="stack-sm">
               <h3>Business Card</h3>
               <p className="small muted">Keep someone you like: +{BUSINESS_CARD_USES} uses. Apply it from their card in Collection. You own {state.businessCards}.</p>

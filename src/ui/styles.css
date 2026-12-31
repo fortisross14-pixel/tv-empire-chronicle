@@ -392,6 +392,7 @@ button.card:hover:not(:disabled), button.card:focus-visible { box-shadow: inset 
 .flip > .back .card { height: 100%; }
 .card-back { border-radius: var(--r-tile); display: grid; place-items: center; text-align: center; gap: 4px; font-weight: 800; font-size: 14px; color: var(--text-2); background: radial-gradient(circle at 30% 20%, var(--tile-2), var(--surface) 70%); box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.12); }
 .card-back .logo { font-size: 40px; }
+.card-back { background: repeating-conic-gradient(from 0deg at 50% 42%, rgba(255,255,255,.06) 0 12deg, transparent 12deg 24deg), radial-gradient(circle at 50% 38%, #7a4bc9, var(--surface) 78%); box-shadow: inset 0 0 0 3px #ffd23f, inset 0 0 0 7px rgba(28,15,51,.5); color: #fff; }
 .dup-note { position: absolute; left: 6px; right: 6px; bottom: 6px; z-index: 2; text-align: center; font-size: 11px; font-weight: 800; padding: 4px; border-radius: 8px; background: var(--epic); color: var(--bg); }
 .new-note { position: absolute; right: 8px; top: 8px; z-index: 2; font-size: 10px; font-weight: 900; padding: 2px 8px; border-radius: 999px; background: var(--good); color: #0b2b1d; }
 
@@ -443,8 +444,18 @@ select.input option { background: var(--surface); }
 .segmented button { flex: 1 0 auto; white-space: nowrap; padding: 9px 10px; border-radius: 999px; font-weight: 800; font-size: 13px; color: var(--text-3); }
 .segmented button.on { background: var(--focus); color: var(--bg); }
 
-.shop-item { display: grid; grid-template-columns: 80px 1fr; gap: 14px; align-items: center; }
-.pack-art { width: 80px; height: 110px; border-radius: 14px; display: grid; place-items: center; font-size: 38px; box-shadow: var(--shadow); }
+.shop-item { display: grid; grid-template-columns: 84px 1fr; gap: 14px; align-items: center; }
+/* A foil packet: crimped at both ends, with a shine that slides across it. */
+.pack-art { position: relative; isolation: isolate; overflow: hidden; width: 84px; height: 118px; display: grid; place-items: center; font-size: 40px; filter: drop-shadow(0 8px 10px rgba(5,0,20,.45));
+  --z: 7px; clip-path: polygon(0% 4%, 5% 0%, 10% 4%, 15% 0%, 20% 4%, 25% 0%, 30% 4%, 35% 0%, 40% 4%, 45% 0%, 50% 4%, 55% 0%, 60% 4%, 65% 0%, 70% 4%, 75% 0%, 80% 4%, 85% 0%, 90% 4%, 95% 0%, 100% 4%, 100% 96%, 95% 100%, 90% 96%, 85% 100%, 80% 96%, 75% 100%, 70% 96%, 65% 100%, 60% 96%, 55% 100%, 50% 96%, 45% 100%, 40% 96%, 35% 100%, 30% 96%, 25% 100%, 20% 96%, 15% 100%, 10% 96%, 5% 100%, 0% 96%); }
+.pack-art::before { content: ''; position: absolute; inset: 0; z-index: -1;
+  background: repeating-linear-gradient(90deg, rgba(0,0,0,.2) 0 2px, rgba(255,255,255,.22) 2px 4px) top / 100% 13px no-repeat, repeating-linear-gradient(90deg, rgba(0,0,0,.2) 0 2px, rgba(255,255,255,.22) 2px 4px) bottom / 100% 13px no-repeat,
+    linear-gradient(90deg, rgba(0,0,0,.28), rgba(255,255,255,.22) 14%, rgba(255,255,255,0) 32%, rgba(0,0,0,0) 74%, rgba(255,255,255,.16) 88%, rgba(0,0,0,.3)), repeating-conic-gradient(from 0deg at 50% 46%, rgba(255,255,255,.17) 0 12deg, transparent 12deg 24deg); }
+.pack-art::after { content: ''; position: absolute; inset: -20% -60%; background: linear-gradient(105deg, transparent 44%, rgba(255,255,255,.55) 50%, transparent 56%); translate: -60% 0; animation: foil 5s ease-in-out infinite; }
+.shop-item:nth-child(2n) .pack-art::after { animation-delay: .5s; }
+.pack-art i { font-style: normal; margin-top: -16px; filter: drop-shadow(0 3px 3px rgba(0,0,0,.35)); }
+.pack-art b { position: absolute; left: 0; right: 0; bottom: 18px; padding: 3px 2px; text-align: center; font-size: 12px; font-weight: 900; line-height: 1.1; color: #fff; background: rgba(28,15,51,.55); }
+@keyframes foil { 0%, 62% { translate: -60% 0; } 88%, 100% { translate: 60% 0; } }
 
 .title-screen { min-height: 100vh; display: grid; place-items: center; padding: 24px; background: radial-gradient(circle at 50% 0%, var(--tile-2), var(--bg) 70%); }
 .title-card { max-width: 420px; width: 100%; display: grid; gap: 18px; text-align: center; }
@@ -811,8 +822,12 @@ button.card:active:not(:disabled), button.poster:active, .todo:active:not(:disab
 .lot-home { position: relative; }
 .lot-stage { position: relative; height: calc(100dvh - 64px - var(--tabbar) - env(safe-area-inset-top) - env(safe-area-inset-bottom)); min-height: 320px; }
 .lot { position: absolute; inset: 0 0 96px 0; overflow: hidden; touch-action: none;
-  background: radial-gradient(60% 46% at 50% 44%, rgba(185,140,255,.34), rgba(185,140,255,0) 70%), radial-gradient(circle at 50% 40%, #40287a, #1c0f33 78%); }
-.lot-canvas { width: 100%; height: 100%; display: block; touch-action: none; }
+  background: linear-gradient(180deg, #2a1757 0%, #5a3192 34%, #a94f9f 62%, #ee8a86 84%, #ffc08a 100%); }
+/* Night falls over the lot when a week goes on air (the scene sets --night). */
+.lot::before { content: ''; position: absolute; inset: 0; opacity: var(--night, 0);
+  background: radial-gradient(1.5px 1.5px at 12% 18%, #fff, transparent), radial-gradient(1.5px 1.5px at 31% 9%, #fff, transparent), radial-gradient(2px 2px at 47% 21%, #ffe9b8, transparent), radial-gradient(1.5px 1.5px at 63% 7%, #fff, transparent), radial-gradient(2px 2px at 78% 16%, #fff, transparent), radial-gradient(1.5px 1.5px at 91% 27%, #fff, transparent), radial-gradient(1.5px 1.5px at 7% 41%, #fff, transparent), radial-gradient(1.5px 1.5px at 95% 52%, #fff, transparent),
+    linear-gradient(180deg, #0c0626 0%, #1b0f45 45%, #35206b 100%); }
+.lot-canvas { position: relative; width: 100%; height: 100%; display: block; touch-action: none; }
 .lot-loading, .lot-fallback { display: grid; place-items: center; padding: 24px; text-align: center; }
 .lot-labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 .lot-label { position: absolute; left: 0; top: 0; translate: -50% -100%; display: flex; gap: 4px; align-items: center; padding: 3px 8px; border-radius: 999px;
@@ -1078,3 +1093,26 @@ button.card:active:not(:disabled), button.poster:active, .todo:active:not(:disab
 .founder:disabled .f-icon { opacity: .35; }
 .founder:disabled .tiny { color: var(--text-2); }
 @media (prefers-reduced-motion: reduce) { .odds-delta { display: none; } }
+
+/* ================= Faces, badges and the on-air moment ================= */
+.portrait { display: block; width: 100%; height: 100%; border-radius: inherit; }
+.avatar { width: 46px; height: 46px; }
+.avatar .lvl { z-index: 1; }
+.team .avatar { width: 34px; height: 34px; border-radius: 11px; }
+.cast .face::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 3px var(--rc, var(--common)); }
+.cast .face .ovr-chip { z-index: 1; }
+
+/* Badges stay out of the way of the buildings; the one that needs you is the big one. */
+.lb-icon { width: 34px; height: 34px; font-size: 17px; border-width: 3px; }
+.lot-badge::before { content: ''; position: absolute; inset: -5px; }
+.lot-badge.nudge .lb-icon { width: 46px; height: 46px; font-size: 24px; border-width: 4px; }
+.lb-cap { font-size: 11px; padding: 0 7px; }
+
+.airing { position: fixed; inset: 0; z-index: 60; display: grid; place-items: start center; padding-top: calc(env(safe-area-inset-top) + 92px); background: none; border: 0; cursor: pointer; }
+.airing span { padding: 8px 20px; border-radius: 12px; background: #e23b55; color: #fff; font-weight: 900; font-size: 24px; box-shadow: 0 0 0 4px #fff, 0 0 44px 6px rgba(255,77,109,.75); animation: airSign 1.3s both; }
+@keyframes airSign { 0% { opacity: 0; transform: scale(.5); } 18% { opacity: 1; transform: scale(1.12); } 28%, 88% { opacity: 1; transform: scale(1); } 100% { opacity: 0; transform: scale(1.04); } }
+@media (prefers-reduced-motion: reduce) { .pack-art::after { animation: none; } }
+
+@media (max-width: 560px) { .studio-head { display: grid; gap: 12px; } .studio-head .btn { width: 100%; } }
+
+.lot-fallback .muted { position: relative; color: #fff; max-width: 34ch; }

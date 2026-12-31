@@ -57,6 +57,9 @@ weeks. Narrow it with `MISSIONS=l,n1 SEEDS=1,2 npm run playtest`. The last repor
     state stays valid every week; `playtest/` holds the mission bot
 - `src/ui/` — React screens and components. `todos.ts` builds the Home to-do list;
   `posters/` is the poster editor and renderer.
+- `src/ui/lot/` — the 3D studio lot, all drawn in code: `lotModels.ts` (buildings, people,
+  cars), `lotScenery.ts` (island, hills, paths, film sets), `lotKit.ts` (shapes, materials
+  and `bake`, which merges a model into a few meshes), `lotTextures.ts`, `LotScene.ts`.
 - `public/logo.svg` — the logo; `node scripts/make_icons.cjs` renders the app icons from it.
 - `scripts/sw-template.js` — the service worker; the build (`vite.config.ts`) fills in the
   list of every file and a version, and writes `dist/sw.js`.

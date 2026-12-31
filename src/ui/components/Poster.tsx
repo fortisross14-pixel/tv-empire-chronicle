@@ -4,7 +4,8 @@ import {
 } from '../../engine';
 import { PosterArt } from '../posters/PosterArt';
 import { autoPoster } from '../posters/library';
-import { cx, initials } from '../util';
+import { cx } from '../util';
+import { Portrait } from './Portrait';
 
 /** Placeholder key-art colours per format, until the poster editor's art library lands. */
 const ART: Record<string, [string, string]> = {
@@ -113,8 +114,8 @@ export function CastTile({ person, role, onClick }: { person: Person; role?: str
   const label = person.kind === 'crew' ? 'Crew' : person.kind === 'writer' ? 'Writer' : 'On-screen';
   return (
     <Tag className="cast" style={{ '--rc': RARITY_RING[person.rarity] } as CSSProperties} onClick={onClick}>
-      <div className="face" style={{ background: `hsl(${person.hue} 45% 32%)` }}>
-        {initials(person.name)}
+      <div className="face">
+        <Portrait person={person} />
         <span className="ovr-chip">{overall(person)}</span>
       </div>
       <div className="nm">{person.name}</div>

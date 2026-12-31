@@ -4,12 +4,13 @@ import {
   formatById, topicById, keyAreas, grade, overall, projectPeople,
   type Format, type Person, type Project, type Show, type Topic, type GameState, type Stage,
 } from '../../engine';
-import { cx, gradeClass, initials } from '../util';
+import { cx, gradeClass } from '../util';
+import { Portrait } from './Portrait';
 
 export function Avatar({ person, showLevel = true }: { person: Person; showLevel?: boolean }) {
   return (
-    <span className="avatar" style={{ background: `hsl(${person.hue} 55% 48%)` }} title={person.name}>
-      {initials(person.name)}
+    <span className="avatar" title={person.name}>
+      <Portrait person={person} />
       {showLevel && person.level > 1 && <span className="lvl">L{person.level}</span>}
     </span>
   );

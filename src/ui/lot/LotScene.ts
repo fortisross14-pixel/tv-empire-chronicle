@@ -1,7 +1,10 @@
 import * as THREE from 'three';
 import type { Building, BuildingKind } from '../../engine';
 import { buildingDef, footprint } from '../../engine';
-import { BULB_OFF, BULB_ON, M, WIN_OFF, WIN_ON, buildingMesh, carMesh, cardMesh, forgetShared, gateMesh, isShared, lampMesh, reelMesh, walkerMesh, type LotCard } from './lotModels';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { BULB_OFF, BULB_ON, GLOW, M, WIN_OFF, WIN_ON, buildingMesh, carMesh, cardMesh, forgetShared, gateMesh, isShared, lampMesh, reelMesh, walkerMesh, type CarKind, type Climate, type LotCard, type WalkerRole } from './lotModels';
+import { glowTexture, isSharedMap, leafTexture, setEnvironment } from './lotKit';
+import { BACK, BORDER, FRONT, GRASS, birdMesh, cloudMesh, dressingMesh, islandMesh, lawnTexture, planDressing, type Island, type OnAir } from './lotScenery';
 
 export type { LotCard };
 
@@ -16,29 +19,38 @@ export interface LotModel {
   /** Finished things standing on the lot as cards: scripts to shoot, programmes to schedule. */
   cards: LotCard[];
   /** Free people strolling on the lot. */
-  walkers: { id: string; color: string }[];
+  walkers: { id: string; color: string; role: WalkerRole }[];
+  /** The time of year: leaves, grass, snow. */
+  climate: Climate;
+  /** What is on the air, for the big screen on the hill. */
+  onAir: OnAir[];
   ghost: { kind: BuildingKind; x: number; y: number; rot: number; ok: boolean } | null;
   selectedId: string | null;
 }
 
 export interface LotLabel { id: string; x: number; y: number; visible: boolean; card?: LotCard['kind'] }
 
+/** How long the lights stay up when a week goes on air. */
+const NIGHT_MS = 2600;
 const REDUCED = () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const CAM_OFFSET = new THREE.Vector3(14, 16, 14);
-const BORDER = 0.5; // grass around the buildable tiles
-const FRONT = 2; // pavement and road in front of the lot
+const DAY = { sky: new THREE.Color('#fff4e6'), earth: new THREE.Color('#9d7fd8'), sun: new THREE.Color('#ffd9a0'), hemi: 1.7, power: 2.6, fill: 0.65 };
+const DARK = { sky: new THREE.Color('#6d6be0'), earth: new THREE.Color('#3b2478'), sun: new THREE.Color('#8fa4ff'), hemi: 1.35, power: 0.9, fill: 0.35 };
 const easeOutBack = (t: number) => { const c = 1.70158; return 1 + (c + 1) * Math.pow(t - 1, 3) + c * Math.pow(t - 1, 2); };
 const easeInOut = (t: number) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
 
 interface Entry { group: THREE.Group; key: string; fx: THREE.Object3D[]; wins: THREE.Mesh[]; anim: { kind: 'pop' | 'bounce'; t: number } | null; level: number }
 interface Reel { mesh: THREE.Group; from: THREE.Vector3; to: THREE.Vector3; t: number; key: string }
-interface Walker { mesh: THREE.Group; path: THREE.Vector3[]; speed: number; wait: number; phase: number; legs: THREE.Object3D[] }
+interface Walker { mesh: THREE.Group; path: THREE.Vector3[]; speed: number; wait: number; phase: number; legs: THREE.Object3D[]; arms: THREE.Object3D[]; wave: number }
+interface Vehicle { mesh: THREE.Group; wheels: THREE.Object3D[]; wait: number; dir: number; speed: number }
+const limbsOf = (g: THREE.Group) => ({ legs: ['legL', 'legR'].map((n) => g.getObjectByName(n)!), arms: ['armL', 'armR'].map((n) => g.getObjectByName(n)!), wave: 0 });
 interface Particle { mesh: THREE.Mesh; v: THREE.Vector3; gravity: number; life: number; t: number; grow: number; spin: number; opacity: number }
 
 /**
  * The studio lot in 3D: a little island seen from a fixed corner, which you pan and zoom.
- * Low-poly buildings, production reels that fly between them, staff strolling about, cars
- * on the road. Draws only while something moves, and pauses when the page is hidden.
+ * Buildings, production reels that fly between them, staff strolling about, traffic on the
+ * road, weather for the time of year. When a week airs, night falls for a moment and the
+ * whole lot lights up. Draws only while something moves, and pauses when the page is hidden.
  */
 export class LotScene {
   private renderer: THREE.WebGLRenderer;
@@ -52,7 +64,28 @@ export class LotScene {
   private camZoom = 0.82;
   private minZoom = 0.6;
   private aspect = 1;
+  private hemi: THREE.HemisphereLight;
+  private fill: THREE.DirectionalLight;
+  private envMap: THREE.Texture;
   private ground = new THREE.Group();
+  private island: Island | null = null;
+  private lawn: THREE.Mesh | null = null;
+  private dressing: THREE.Group | null = null;
+  /** Tiles with a film set or parked cars on them: walkers go around. */
+  private propTiles = new Set<number>();
+  private layoutKey = '';
+  /** 0 by day, 1 in the dark; `nightUntil` is when the lights go down again. */
+  private night = 0;
+  private nightUntil = 0;
+  private lit = false;
+  private slow = 0;
+  private light = false;
+  private sunColor = DAY.sun.clone();
+  private hillMat: THREE.MeshLambertMaterial | null = null;
+  private weather: { points: THREE.Points; v: Float32Array } | null = null;
+  private clouds: { mesh: THREE.Group; speed: number; at: number; depth: number }[] = [];
+  private birds: { group: THREE.Group; wait: number; t: number } | null = null;
+  private cart: Walker | null = null;
   private gridLines: THREE.Mesh | null = null;
   private buildingsGroup = new THREE.Group();
   private meshes = new Map<string, Entry>();
@@ -79,8 +112,8 @@ export class LotScene {
   private waves: { mesh: THREE.Mesh; t: number }[] = [];
   private particles: Particle[] = [];
   private nextPuff = 0;
-  private car: { mesh: THREE.Group; wait: number; dir: number } | null = null;
-  private puffGeo = new THREE.IcosahedronGeometry(1, 0);
+  private traffic: Vehicle[] = [];
+  private puffGeo = new THREE.IcosahedronGeometry(1, 1);
   private bitGeo = new THREE.BoxGeometry(1, 1, 0.3);
   private onVisibility = () => { if (document.visibilityState === 'visible') this.kick(); };
 
@@ -98,17 +131,26 @@ export class LotScene {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 200);
-    // A warm afternoon: bright sky, lilac bounce from below, a low sun and a soft cool fill.
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x9a7be0, 1.75));
-    this.sun = new THREE.DirectionalLight(0xffe4b8, 2.1);
+    this.renderer.toneMapping = THREE.NeutralToneMapping;
+    this.renderer.toneMappingExposure = 1.02;
+    const pm = new THREE.PMREMGenerator(this.renderer);
+    const room = new RoomEnvironment();
+    this.envMap = pm.fromScene(room, 0.035).texture;
+    room.dispose(); pm.dispose();
+    setEnvironment(this.envMap);
+    // Late afternoon: a low gold sun, violet light in the shadows, a cool rim from behind.
+    this.hemi = new THREE.HemisphereLight(DAY.sky, DAY.earth, DAY.hemi);
+    this.scene.add(this.hemi);
+    this.sun = new THREE.DirectionalLight(DAY.sun, DAY.power);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
-    this.sun.shadow.bias = -0.0006;
-    this.sun.shadow.normalBias = 0.03;
+    this.sun.shadow.bias = -0.0005;
+    this.sun.shadow.normalBias = 0.025;
+    this.sun.shadow.radius = 2.5;
     this.scene.add(this.sun, this.sun.target);
-    const fill = new THREE.DirectionalLight(0xb9d4ff, 0.55);
-    fill.position.set(10, 6, 2);
-    this.scene.add(fill);
+    this.fill = new THREE.DirectionalLight(0xc4b0ff, 0.65);
+    this.fill.position.set(10, 6, 2);
+    this.scene.add(this.fill);
     this.scene.add(this.ground, this.buildingsGroup, this.cardsGroup);
     this.selection = new THREE.Mesh(new THREE.RingGeometry(0.62, 0.7, 4, 1).rotateZ(Math.PI / 4), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95, depthWrite: false }));
     this.selection.rotation.x = -Math.PI / 2;
@@ -118,6 +160,7 @@ export class LotScene {
     canvas.addEventListener('pointermove', this.moveP);
     canvas.addEventListener('pointerup', this.up);
     canvas.addEventListener('pointercancel', this.up);
+    canvas.addEventListener('touchend', this.touchEnd, { passive: false });
     canvas.addEventListener('wheel', this.wheel, { passive: false });
     document.addEventListener('visibilitychange', this.onVisibility);
     this.resize();
@@ -130,9 +173,11 @@ export class LotScene {
     this.canvas.removeEventListener('pointermove', this.moveP);
     this.canvas.removeEventListener('pointerup', this.up);
     this.canvas.removeEventListener('pointercancel', this.up);
+    this.canvas.removeEventListener('touchend', this.touchEnd);
     this.canvas.removeEventListener('wheel', this.wheel);
     this.free(this.scene);
     forgetShared();
+    this.envMap.dispose();
     this.puffGeo.dispose(); this.bitGeo.dispose();
     this.renderer.dispose();
   }
@@ -141,9 +186,11 @@ export class LotScene {
   private free(root: THREE.Object3D) {
     root.traverse((o) => {
       const m = o as THREE.Mesh;
+      if ((o as THREE.InstancedMesh).isInstancedMesh) (o as THREE.InstancedMesh).dispose();
+      if ((o as THREE.Sprite).isSprite) { (o as THREE.Sprite).material.dispose(); return; } // sprites share one shape
       if (m.geometry && m.geometry !== this.puffGeo && m.geometry !== this.bitGeo) m.geometry.dispose();
       const mats = Array.isArray(m.material) ? m.material : m.material ? [m.material] : [];
-      for (const x of mats) if (!isShared(x)) { const map = (x as THREE.MeshBasicMaterial).map; if (map && map.image instanceof HTMLCanvasElement && map.image.width !== 64) map.dispose(); x.dispose(); }
+      for (const x of mats) if (!isShared(x)) { const map = (x as THREE.MeshBasicMaterial).map; if (map && !isSharedMap(map)) map.dispose(); x.dispose(); }
     });
   }
 
@@ -179,7 +226,7 @@ export class LotScene {
   private fitZoom() {
     const m = this.model;
     if (!m) return;
-    const across = (m.w + m.h + 2 * BORDER + FRONT) / Math.SQRT2;
+    const across = (m.w + m.h + 2 * BORDER + FRONT + BACK) / Math.SQRT2;
     const needW = across / 2 + 0.6;
     const needH = across * 0.63 / 2 + 2.4;
     this.minZoom = Math.min(1, this.span() / Math.max(needH, needW / this.aspect));
@@ -273,6 +320,8 @@ export class LotScene {
     if (this.pointers.size === 0) this.dragStart = null;
     if (tap) this.pick(e.clientX, e.clientY);
   };
+  /** Browsers follow a tap with a click; it would land on the sheet the tap just opened and close it. */
+  private touchEnd = (e: TouchEvent) => { if (e.cancelable) e.preventDefault(); };
   private wheel = (e: WheelEvent) => { e.preventDefault(); this.setZoom(this.zoom * (e.deltaY < 0 ? 1.12 : 1 / 1.12)); };
   private setZoom(z: number, snap = false) {
     this.zoom = THREE.MathUtils.clamp(z, this.minZoom, 3);
@@ -356,7 +405,7 @@ export class LotScene {
     if (!this.model.ghost) {
       const hits = ray.intersectObjects(this.buildingsGroup.children, true);
       for (const h of hits) {
-        if (h.object.name === 'beamCone') continue;
+        if (h.object.name === 'beamCone' || h.object.name === 'shade') continue;
         let o: THREE.Object3D | null = h.object;
         while (o && !o.userData.buildingId) o = o.parent;
         if (o?.userData.buildingId) return this.handlers.onBuilding(o.userData.buildingId);
@@ -373,20 +422,24 @@ export class LotScene {
   setModel(m: LotModel) {
     const sizeChanged = !this.model || this.model.w !== m.w || this.model.h !== m.h;
     const wasSelected = this.model?.selectedId;
+    const newLook = !!this.model && (this.model.climate !== m.climate || this.model.stationName !== m.stationName);
     this.model = m;
     this.busy = new Set(m.projects.map((p) => p.buildingId).filter((x): x is string => !!x));
+    if (sizeChanged || newLook) this.buildGround();
     if (sizeChanged) {
-      this.buildGround();
       this.fitZoom();
       if (!this.started) { this.target.set(-1.1, 0, -0.5); this.camTarget.copy(this.target); this.camZoom = this.zoom * 0.82; }
       this.updateCamera();
     }
-    this.syncBuildings();
+    this.island?.screen.show(m.onAir);
+    this.syncBuildings(newLook);
+    this.syncLayout();
     this.syncGhost();
     this.syncReels();
     this.syncCards();
     this.syncWalkers();
     if (this.gridLines) this.gridLines.visible = !!m.ghost;
+    if (this.dressing) this.dressing.visible = !m.ghost; // room to build
     const sel = m.selectedId ? m.buildings.find((b) => b.id === m.selectedId) : undefined;
     this.selection.visible = !!sel;
     if (sel) {
@@ -400,113 +453,158 @@ export class LotScene {
     this.kick(700);
   }
 
+  /** The island, the road and the sky around it: rebuilt when the lot grows or the season turns. */
   private buildGround() {
     const m = this.model!;
     this.free(this.ground);
     this.ground.clear();
-    this.car = null;
-    const px = 48;
-    const paint = (lines: boolean) => {
-      const canvas = document.createElement('canvas');
-      canvas.width = m.w * px; canvas.height = m.h * px;
-      const c = canvas.getContext('2d')!;
-      if (!lines) {
-        for (let x = 0; x < m.w; x++) for (let y = 0; y < m.h; y++) {
-          c.fillStyle = (x + y) % 2 ? '#86d672' : '#7ecf6b';
-          c.fillRect(x * px, y * px, px, px);
-          // A few darker tufts so the grass isn't flat.
-          const r = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453;
-          const k = r - Math.floor(r);
-          if (k > 0.86) { // a patch of flowers
-            for (let i = 0; i < 4; i++) {
-              c.fillStyle = ['#ffffff', '#ffd23f', '#ff9ae2', '#ffffff'][i];
-              c.beginPath(); c.arc(x * px + 8 + ((k * 977 * (i + 1)) % 32), y * px + 8 + ((k * 613 * (i + 2)) % 32), 2.6, 0, 7); c.fill();
-            }
-          }
-          if (k < 0.3) { c.fillStyle = 'rgba(40,120,60,0.16)'; c.fillRect(x * px + k * 90, y * px + 8 + k * 60, 5, 9); c.fillRect(x * px + 30 - k * 40, y * px + 30, 5, 8); }
-        }
-      } else {
-        c.strokeStyle = 'rgba(255,255,255,0.55)'; c.lineWidth = 2;
-        for (let x = 0; x <= m.w; x++) { c.beginPath(); c.moveTo(x * px, 0); c.lineTo(x * px, m.h * px); c.stroke(); }
-        for (let y = 0; y <= m.h; y++) { c.beginPath(); c.moveTo(0, y * px); c.lineTo(m.w * px, y * px); c.stroke(); }
-      }
-      const tex = new THREE.CanvasTexture(canvas);
-      tex.colorSpace = THREE.SRGBColorSpace;
-      tex.anisotropy = 4;
-      return tex;
-    };
-    const plane = new THREE.Mesh(new THREE.PlaneGeometry(m.w, m.h), new THREE.MeshLambertMaterial({ map: paint(false) }));
-    plane.rotation.x = -Math.PI / 2;
-    plane.receiveShadow = true;
-    this.ground.add(plane);
+    this.lawn = null; this.dressing = null; this.layoutKey = '';
+    this.island = islandMesh(m.w, m.h, m.stationName, m.climate, gateMesh(m.stationName, m.climate), Array.from({ length: Math.max(4, Math.round(m.w / 4)) }, () => lampMesh()));
+    this.ground.add(this.island.group);
+    const hill = this.island.group.getObjectByName('hillLetters') as THREE.Mesh | undefined;
+    this.hillMat = (hill?.material as THREE.MeshLambertMaterial | undefined) ?? null;
     // The tile grid shows only while placing a building.
-    this.gridLines = new THREE.Mesh(new THREE.PlaneGeometry(m.w, m.h), new THREE.MeshBasicMaterial({ map: paint(true), transparent: true, opacity: 0.5, depthWrite: false }));
-    this.gridLines.rotation.x = -Math.PI / 2; this.gridLines.position.y = 0.012; this.gridLines.visible = false;
+    const px = 48, canvas = document.createElement('canvas');
+    canvas.width = m.w * px; canvas.height = m.h * px;
+    const c = canvas.getContext('2d')!;
+    c.strokeStyle = 'rgba(255,255,255,0.6)'; c.lineWidth = 2;
+    for (let x = 0; x <= m.w; x++) { c.beginPath(); c.moveTo(x * px, 0); c.lineTo(x * px, m.h * px); c.stroke(); }
+    for (let y = 0; y <= m.h; y++) { c.beginPath(); c.moveTo(0, y * px); c.lineTo(m.w * px, y * px); c.stroke(); }
+    this.gridLines = new THREE.Mesh(new THREE.PlaneGeometry(m.w, m.h).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(canvas), transparent: true, opacity: 0.6, depthWrite: false }));
+    this.gridLines.position.y = 0.02; this.gridLines.visible = false;
     this.ground.add(this.gridLines);
-
-    const box = (color: string, sx: number, sy: number, sz: number, x: number, top: number, z: number, receive = true) => {
-      const o = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), M(color));
-      o.position.set(x, top - sy / 2, z); o.receiveShadow = receive;
-      this.ground.add(o);
-      return o;
-    };
-    const W = m.w + 2 * BORDER, H = m.h + 2 * BORDER;
-    const zFront = m.h / 2 + BORDER; // where the pavement starts
-    box('#6dbd5e', W, 0.12, H, 0, -0.004, 0); // the lawn around the tiles
-    box('#e4dcf2', W, 0.12, 0.55, 0, -0.004, zFront + 0.275); // pavement
-    box('#c9bfe0', W, 0.14, 0.08, 0, 0.01, zFront + 0.55); // kerb
-    box('#5b5482', W, 0.12, FRONT - 0.63, 0, -0.03, zFront + 0.63 + (FRONT - 0.63) / 2); // road
-    const roadZ = zFront + 0.63 + (FRONT - 0.63) / 2;
-    for (let x = -W / 2 + 0.6; x < W / 2 - 0.4; x += 1.3) box('#ffffff', 0.55, 0.02, 0.07, x, -0.025, roadZ, false);
-    // The island itself: soil, then rock, stepping in underneath.
-    const D = H + FRONT, zc = FRONT / 2;
-    box('#b98058', W, 0.55, D, 0, -0.12, zc, false);
-    box('#8c5f4c', W - 0.7, 0.5, D - 0.7, 0, -0.67, zc, false);
-    box('#6a463f', W - 1.9, 0.45, D - 1.9, 0, -1.17, zc, false);
-    // Hedges along the two far edges, with a round bush here and there.
-    const hedge = (sx: number, sz: number, x: number, z: number) => { const o = box('#3f9a55', sx, 0.34, sz, x, 0.33, z); o.castShadow = true; };
-    hedge(W - 0.1, 0.3, 0, -m.h / 2 - 0.27);
-    hedge(0.3, H - 0.1, -m.w / 2 - 0.27, 0);
-    for (let i = 0; i < Math.floor(m.w / 3); i++) {
-      const bush = new THREE.Mesh(new THREE.IcosahedronGeometry(0.26, 0), M('#4fb36a'));
-      bush.position.set(-m.w / 2 + 1.5 + i * 3, 0.36, -m.h / 2 - 0.27); bush.castShadow = true;
-      this.ground.add(bush);
-    }
-    // The studio gate, lamps on the pavement, and the news van parked by the kerb.
-    const gate = gateMesh();
-    gate.position.set(-m.w / 4, 0, zFront - 0.2);
-    this.ground.add(gate);
-    for (const x of [-m.w / 2 + 0.4, m.w / 4, m.w / 2 - 0.2]) {
-      const lamp = lampMesh();
-      lamp.position.set(x, 0, zFront + 0.4);
-      this.ground.add(lamp);
-    }
-    const van = carMesh(0, true);
-    van.position.set(m.w / 2 - 1.6, -0.03, zFront + 0.92);
+    // Traffic: one lane each way, plus the news van parked by the kerb.
+    const roadZ = this.island.roadZ;
+    const van = carMesh(0, 'van');
+    van.position.set(m.w / 2 - 1.4, -0.03, m.h / 2 + BORDER + 0.86);
     this.ground.add(van);
-    const car = carMesh(Math.floor(Math.random() * 6));
-    car.position.set(-W / 2 - 1, -0.03, roadZ + 0.33);
-    car.visible = false;
-    this.ground.add(car);
-    this.car = { mesh: car, wait: 2 + Math.random() * 3, dir: 1 };
+    this.traffic = [1, -1].map((dir) => ({ mesh: this.vehicle(dir), wheels: [], wait: 1 + Math.random() * 4, dir, speed: 2.4 }));
+    for (const t of this.traffic) { t.mesh.visible = false; t.mesh.position.set(0, -0.03, roadZ + 0.34 * t.dir); this.ground.add(t.mesh); t.mesh.traverse((o) => { if (o.userData.fx === 'wheel') t.wheels.push(o); }); }
+    // Sky: clouds below and around the island, a few birds, and the season's weather.
+    this.clouds = [];
+    const n = Math.round((m.w + m.h) / 5);
+    for (let i = 0; i < n; i++) {
+      const mesh = cloudMesh(i + 1), far = i % 3 === 0;
+      mesh.scale.setScalar(far ? 0.9 : 1.15 + (i % 2) * 0.4);
+      this.ground.add(mesh);
+      this.clouds.push({ mesh, speed: 0.1 + (i % 4) * 0.05, at: (i / n) * 2 - 1, depth: far ? -1 : 1 });
+    }
+    const flock = new THREE.Group();
+    for (let i = 0; i < 5; i++) { const b = birdMesh(); b.position.set(-Math.abs(i - 2) * 0.4, (i % 2) * 0.1, (i - 2) * 0.42); b.userData.phase = i * 1.3; flock.add(b); }
+    flock.visible = false;
+    this.ground.add(flock);
+    this.birds = { group: flock, wait: 4, t: 0 };
+    this.buildWeather();
+    this.ambient(0, 0); // everything in its place, also when nothing is allowed to move
     // The sun: its shadow box covers the whole island.
-    const reach = Math.max(m.w, m.h) / 2 + 4;
-    this.sun.position.set(-8, 12, 7);
+    this.sunColor.set(m.climate === 'winter' ? '#ffeeda' : '#ffd9a0'); // winter light is paler
+    this.setNight(this.night);
+    const reach = Math.max(m.w, m.h) / 2 + 5;
+    this.sun.position.set(-11, 12.5, 8.5);
     this.sun.target.position.set(0, 0, 0);
-    Object.assign(this.sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 1, far: 50 });
+    Object.assign(this.sun.shadow.camera, { left: -reach, right: reach, top: reach * 0.8, bottom: -reach * 0.8, near: 0.1, far: 60 });
     this.sun.shadow.camera.updateProjectionMatrix();
   }
 
-  private syncBuildings() {
+  private vehicle(dir: number): THREE.Group {
+    const r = Math.random();
+    const kind: CarKind = r < 0.5 ? 'car' : r < 0.72 ? 'taxi' : r < 0.88 ? 'bus' : 'van';
+    const mesh = carMesh(Math.floor(Math.random() * 6), kind);
+    mesh.rotation.y = dir === 1 ? 0 : Math.PI;
+    return mesh;
+  }
+
+  /** Snow in winter, petals in spring, leaves in the fall; clear skies in summer. */
+  private buildWeather() {
     const m = this.model!;
+    this.weather = null;
+    if (m.climate === 'summer' || REDUCED()) return;
+    const snow = m.climate === 'winter';
+    const n = Math.round(m.w * m.h * (snow ? 0.8 : 0.16));
+    const pos = new Float32Array(n * 3), col = new Float32Array(n * 3), v = new Float32Array(n);
+    const tints = (snow ? ['#ffffff'] : m.climate === 'spring' ? ['#ffb9d9', '#ffffff', '#ff9fc9'] : GRASS.fall.flowers).map((x) => new THREE.Color(x));
+    for (let i = 0; i < n; i++) {
+      pos.set([(Math.random() - 0.5) * (m.w + 3), Math.random() * 6, (Math.random() - 0.5) * (m.h + 3)], i * 3);
+      const t = tints[i % tints.length]; col.set([t.r, t.g, t.b], i * 3);
+      v[i] = (snow ? 0.5 : 0.35) + Math.random() * 0.35;
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    const points = new THREE.Points(g, new THREE.PointsMaterial({ size: snow ? 5 : 7, sizeAttenuation: false, map: snow ? glowTexture() : leafTexture(), vertexColors: true, transparent: true, opacity: 0.95, depthWrite: false }));
+    points.frustumCulled = false;
+    points.raycast = () => {};
+    this.weather = { points, v };
+    this.ground.add(points);
+  }
+
+  /** Lawn, paths and film sets follow where the buildings stand. */
+  private syncLayout() {
+    const m = this.model!;
+    const key = m.buildings.map((b) => `${b.kind}${b.x},${b.y},${b.rot}`).join('|');
+    if (key === this.layoutKey) return;
+    this.layoutKey = key;
+    for (const o of [this.lawn, this.dressing]) if (o) { this.free(o); this.ground.remove(o); }
+    const { lines, tiles } = this.paths();
+    const taken = this.blockedTiles(false);
+    const plan = planDressing(m.w, m.h, new Set([...taken, ...tiles]));
+    this.propTiles = new Set();
+    for (const r of [plan.parking, plan.western, plan.space]) if (r) for (let x = r.x; x < r.x + r.w; x++) for (let y = r.y; y < r.y + r.h; y++) this.propTiles.add(y * m.w + x);
+    this.lawn = new THREE.Mesh(new THREE.PlaneGeometry(m.w, m.h).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ map: lawnTexture(m.w, m.h, m.climate, lines, plan.parking) }));
+    this.lawn.receiveShadow = true;
+    this.lawn.position.y = 0.002;
+    const busy = (x: number, y: number) => { const t = Math.floor(y) * m.w + Math.floor(x); return taken.has(t) || tiles.has(t) || this.propTiles.has(t); };
+    this.dressing = dressingMesh(m.w, m.h, plan, m.climate, busy);
+    this.dressing.visible = !m.ghost;
+    this.ground.add(this.lawn, this.dressing);
+  }
+
+  /** The shortest way from the gate to every door, shared where it can be. */
+  private paths(): { lines: [number, number][][]; tiles: Set<number> } {
+    const m = this.model!;
+    const blocked = this.blockedTiles(false);
+    const tiles = new Set<number>(), lines: [number, number][][] = [];
+    const gx = THREE.MathUtils.clamp(Math.floor(m.w / 4), 0, m.w - 1);
+    const sy = m.h - 1;
+    if (blocked.has(sy * m.w + gx)) return { lines, tiles };
+    // Walk in from the gate and spread out over the free tiles.
+    const start = sy * m.w + gx, prev = new Map<number, number>([[start, -1]]), queue = [start];
+    while (queue.length) {
+      const cur = queue.shift()!, cx = cur % m.w, cy = Math.floor(cur / m.w);
+      for (const [dx, dy] of [[0, -1], [1, 0], [-1, 0], [0, 1]]) {
+        const nx = cx + dx, ny = cy + dy, n = ny * m.w + nx;
+        if (nx < 0 || ny < 0 || nx >= m.w || ny >= m.h || prev.has(n) || blocked.has(n)) continue;
+        prev.set(n, cur); queue.push(n);
+      }
+    }
+    lines.push([[m.w / 4, m.h + 0.2], [gx + 0.5, m.h - 0.5]]);
+    for (const b of m.buildings) {
+      if (['tree', 'sign'].includes(b.kind)) continue;
+      const f = footprint(b), r = ((b.rot % 4) + 4) % 4;
+      // The door side first, then any side that can be reached.
+      const sides: [number, number][][] = [[], [], [], []];
+      for (let i = 0; i < f.w; i++) { sides[0].push([f.x + i, f.y + f.h]); sides[2].push([f.x + i, f.y - 1]); }
+      for (let i = 0; i < f.h; i++) { sides[1].push([f.x - 1, f.y + i]); sides[3].push([f.x + f.w, f.y + i]); }
+      const door = [r, (r + 3) % 4, (r + 1) % 4, (r + 2) % 4].flatMap((i) => sides[i]).find(([x, y]) => x >= 0 && y >= 0 && x < m.w && y < m.h && prev.has(y * m.w + x));
+      if (!door) continue;
+      const line: [number, number][] = [[THREE.MathUtils.clamp(door[0] + 0.5, f.x + 0.3, f.x + f.w - 0.3), THREE.MathUtils.clamp(door[1] + 0.5, f.y + 0.3, f.y + f.h - 0.3)]];
+      for (let n = door[1] * m.w + door[0]; n !== -1; n = prev.get(n)!) { line.push([(n % m.w) + 0.5, Math.floor(n / m.w) + 0.5]); tiles.add(n); }
+      lines.push(line);
+    }
+    return { lines, tiles };
+  }
+
+  private syncBuildings(redress = false) {
+    const m = this.model!;
+    const stages = m.buildings.filter((b) => b.kind === 'stage').map((b) => b.id);
     const seen = new Set<string>();
     for (const b of m.buildings) {
       seen.add(b.id);
-      const key = `${b.kind}:${b.level}:${b.x}:${b.y}:${b.rot}:${b.kind === 'sign' ? m.stationName : ''}`;
+      const key = `${b.kind}:${b.level}:${b.x}:${b.y}:${b.rot}:${m.climate}:${['sign', 'office'].includes(b.kind) ? m.stationName : b.kind === 'stage' ? stages.indexOf(b.id) : ''}`;
       const have = this.meshes.get(b.id);
       if (have && have.key === key) continue;
       if (have) { this.buildingsGroup.remove(have.group); this.free(have.group); }
-      const g = buildingMesh(b, m.stationName);
+      const g = buildingMesh(b, m.stationName, m.climate, stages.indexOf(b.id) + 1);
       const inner = g.rotation.y; // trees turn a little on their own
       g.position.copy(this.centerOf(b));
       g.rotation.y = inner - (b.rot % 4) * (Math.PI / 2);
@@ -521,7 +619,7 @@ export class LotScene {
       this.buildingsGroup.add(g);
       const entry: Entry = { group: g, key, fx, wins, anim: null, level: b.level };
       // New and moved buildings pop up in a puff of dust; an expanded one bounces under confetti.
-      if (this.started) {
+      if (this.started && !redress) {
         const grew = have && b.level > have.level;
         entry.anim = { kind: grew ? 'bounce' : 'pop', t: 0 };
         if (!grew) g.scale.setScalar(0.01);
@@ -533,9 +631,13 @@ export class LotScene {
     }
     for (const [id, v] of this.meshes) if (!seen.has(id)) { this.buildingsGroup.remove(v.group); this.free(v.group); this.meshes.delete(id); }
     // Windows glow in the buildings where a production is under way.
+    this.lightWindows();
+  }
+  /** At night every window is lit; by day only where people are at work. */
+  private lightWindows() {
     for (const [id, e] of this.meshes) {
-      const lit = this.busy.has(id);
-      for (const w of e.wins) w.material = lit ? WIN_ON() : WIN_OFF();
+      const on = this.lit || this.busy.has(id);
+      for (const w of e.wins) w.material = on ? WIN_ON() : WIN_OFF();
     }
   }
 
@@ -546,11 +648,11 @@ export class LotScene {
       if (this.ghost) { this.scene.remove(this.ghost); this.free(this.ghost); }
       this.ghost = null;
       if (gh) {
-        const g = buildingMesh({ kind: gh.kind, level: 1 }, this.model!.stationName);
+        const g = buildingMesh({ kind: gh.kind, level: 1 }, this.model!.stationName, this.model!.climate);
         const tint = new THREE.MeshBasicMaterial({ color: gh.ok ? 0x7bed9f : 0xff4d6d, transparent: true, opacity: 0.6 });
         g.traverse((o) => {
           const mm = o as THREE.Mesh;
-          if (o.name === 'beamCone' || (o as THREE.Sprite).isSprite) { o.visible = false; return; }
+          if (o.name === 'beamCone' || o.name === 'shade' || (o as THREE.Sprite).isSprite) { o.visible = false; return; }
           if (mm.material) { if (!isShared(mm.material as THREE.Material)) (mm.material as THREE.Material).dispose(); mm.material = tint; }
           mm.castShadow = false;
         });
@@ -657,9 +759,9 @@ export class LotScene {
   }
 
   // ---------- strolling staff ----------
-  private blockedTiles(): Set<number> {
+  private blockedTiles(props = true): Set<number> {
     const m = this.model!;
-    const out = new Set<number>();
+    const out = new Set<number>(props ? this.propTiles : []);
     for (const b of m.buildings) {
       const f = footprint(b);
       for (let x = f.x; x < f.x + f.w; x++) for (let y = f.y; y < f.y + f.h; y++) out.add(y * m.w + x);
@@ -707,14 +809,22 @@ export class LotScene {
     const seen = new Set(list.map((w) => w.id));
     list.forEach((w, i) => {
       if (this.walkers.has(w.id)) return;
-      const mesh = walkerMesh(w.color, i + w.id.length);
-      mesh.scale.setScalar(1.7);
+      const mesh = walkerMesh(w.color, i * 3 + (w.id.charCodeAt(w.id.length - 1) || 0), w.role);
+      mesh.scale.setScalar(1.45);
       const at = this.freeSpot(this.blockedTiles());
       mesh.position.copy(this.tileToWorld(at.x + 0.5, at.y + 0.5));
       this.scene.add(mesh);
-      this.walkers.set(w.id, { mesh, path: [], speed: 0.55 + Math.random() * 0.35, wait: Math.random() * 2, phase: Math.random() * 6, legs: [mesh.getObjectByName('legL')!, mesh.getObjectByName('legR')!] });
+      this.walkers.set(w.id, { mesh, path: [], speed: 0.55 + Math.random() * 0.35, wait: Math.random() * 2, phase: Math.random() * 6, ...limbsOf(mesh) });
     });
     for (const [id, w] of this.walkers) if (!seen.has(id)) { this.scene.remove(w.mesh); this.free(w.mesh); this.walkers.delete(id); }
+    // The studio's golf cart does its rounds.
+    if (!this.cart) {
+      const mesh = carMesh(0, 'cart');
+      const at = this.freeSpot(this.blockedTiles());
+      mesh.position.copy(this.tileToWorld(at.x + 0.5, at.y + 0.5));
+      this.scene.add(mesh);
+      this.cart = { mesh, path: [], speed: 1.35, wait: 1.5, phase: 0, legs: [], arms: [], wave: 0 };
+    }
   }
 
   // ---------- effects ----------
@@ -735,7 +845,23 @@ export class LotScene {
     this.kick(1500);
   }
 
-  /** A week went on air: signal rings spread out from the tower. */
+  /** Blend the light between late afternoon and night. */
+  private setNight(k: number) {
+    const mix = THREE.MathUtils.lerp;
+    this.night = k;
+    this.hemi.color.lerpColors(DAY.sky, DARK.sky, k); this.hemi.groundColor.lerpColors(DAY.earth, DARK.earth, k);
+    this.hemi.intensity = mix(DAY.hemi, DARK.hemi, k);
+    this.sun.color.lerpColors(this.sunColor, DARK.sun, k); this.sun.intensity = mix(DAY.power, DARK.power, k);
+    this.fill.intensity = mix(DAY.fill, DARK.fill, k);
+    if (this.hillMat) this.hillMat.emissiveIntensity = mix(0.42, 1, k);
+    for (const g of this.island?.night.glows ?? []) g.opacity = mix(0.35, 0.95, k);
+    for (const p of this.island?.night.pools ?? []) p.opacity = k * 0.5;
+    this.canvas.parentElement?.style.setProperty('--night', k.toFixed(3));
+    const lit = k > 0.45;
+    if (lit !== this.lit) { this.lit = lit; this.lightWindows(); }
+  }
+
+  /** A week went on air: night falls, the lot lights up and signal rings spread from the tower. */
   broadcast() {
     const tower = this.model?.buildings.find((b) => b.kind === 'tower');
     if (!tower) return;
@@ -749,7 +875,10 @@ export class LotScene {
     }
     const e = this.meshes.get(tower.id);
     if (e && !e.anim) e.anim = { kind: 'bounce', t: 0 };
-    this.kick(2500);
+    if (!REDUCED()) this.nightUntil = performance.now() + NIGHT_MS;
+    const top = this.centerOf(tower).setY(this.topOf(tower.id));
+    this.burst(top, 26, ['#ffd23f', '#ff7ad9', '#7cd4ff', '#ffffff'], { speed: 2.4, up: 2.6, gravity: 3.4, life: 1.5, size: 0.08, bits: true });
+    this.kick(NIGHT_MS + 1500);
   }
 
   // ---------- loop ----------
@@ -764,10 +893,11 @@ export class LotScene {
     if (document.visibilityState !== 'visible' || !this.model) return;
     // Smooth while something is happening; ~30 fps is plenty for the idle lot.
     if (now - this.last < (now < this.hotUntil ? 12 : 30)) { this.raf = requestAnimationFrame(this.frame); return; }
+    this.pace(now - (this.last || now));
     const dt = Math.min(0.1, (now - (this.last || now)) / 1000);
     this.last = now;
     const calm = REDUCED();
-    let moving = !calm && (this.walkers.size > 0 || !!this.car);
+    let moving = !calm;
     let hot = false;
 
     // The camera eases to where it's asked to look.
@@ -781,6 +911,16 @@ export class LotScene {
       moving = hot = true;
     }
 
+    // Night falls when a week airs, and morning follows.
+    const dark = now < this.nightUntil ? 1 : 0;
+    if (this.night !== dark) {
+      const k = this.night + (dark - this.night) * (1 - Math.exp(-dt * (dark ? 7 : 3)));
+      this.setNight(Math.abs(k - dark) < 0.01 ? dark : k);
+      moving = hot = true;
+    }
+    if (this.island?.screen.tick(now)) hot = true;
+    if (!calm) this.ambient(now, dt);
+
     // Buildings: pop up, bounce, and their moving parts.
     for (const [id, e] of this.meshes) {
       const base = (e.group.userData.baseScale as number) ?? 1;
@@ -792,19 +932,21 @@ export class LotScene {
         if (t >= 1) { e.group.scale.setScalar(base); e.anim = null; }
         moving = hot = true;
       }
-      const lit = this.busy.has(id);
+      const lit = this.busy.has(id) || this.lit;
       for (const o of e.fx) {
         switch (o.userData.fx) {
           case 'beacon': o.scale.setScalar(1 + 0.25 * Math.sin(now / 320)); break;
           case 'glow': ((o as THREE.Sprite).material as THREE.SpriteMaterial).opacity = 0.3 + 0.4 * (0.5 + 0.5 * Math.sin(now / 320)); break;
           case 'dish': if (!calm) o.rotation.y += dt * (lit ? 1.4 : 0.25); break;
           case 'beam': o.visible = true; o.getObjectByName('beamCone')!.visible = lit; o.rotation.set(0.35 * Math.sin(now / 1300 + (o.userData.phase as number)), 0, -0.35 + 0.3 * Math.cos(now / 1700 + (o.userData.phase as number))); break;
-          case 'flag': if (!calm) o.rotation.y = Math.sin(now / 300) * 0.35; break;
+          case 'flag': if (!calm) waveFlag(o as THREE.Mesh, now); break;
+          case 'onair': (o as THREE.Mesh).material = lit ? GLOW(now % 1600 < 1250 ? '#ff4d5f' : '#ff8a94') : M('#7c2f3d'); break;
+          case 'roofreel': if (!calm) o.rotation.z -= dt * (lit ? 2.6 : 0.35); break;
           case 'sway': if (!calm) o.rotation.z = Math.sin(now / 1100 + (o.userData.phase as number)) * 0.045; break;
           case 'jet': {
             const p = ((now / 1400 + (o.userData.phase as number)) % 1);
             const a = o.userData.angle as number;
-            o.position.set(Math.cos(a) * p * 0.6, 0.78 + Math.sin(p * Math.PI) * 0.45 - p * 0.5, Math.sin(a) * p * 0.6);
+            o.position.set(Math.cos(a) * (0.08 + p * 0.56), 0.88 + Math.sin(p * Math.PI) * 0.5 - p * 0.62, Math.sin(a) * (0.08 + p * 0.56));
             break;
           }
           case 'bulb': (o as THREE.Mesh).material = (Math.floor(now / 260) + (o.userData.i as number)) % 3 === 0 ? BULB_ON() : BULB_OFF(); break;
@@ -868,48 +1010,30 @@ export class LotScene {
     }
 
     // Staff stroll around the buildings and stop for a moment now and then.
-    if (!calm) for (const w of this.walkers.values()) {
-      if (w.wait > 0) {
-        w.wait -= dt;
-        for (const leg of w.legs) leg.rotation.x *= 0.8;
-        w.mesh.position.y = 0;
-        if (w.wait <= 0) w.path = this.route(w.mesh.position);
-        continue;
-      }
-      const next = w.path[0];
-      if (!next) { w.wait = 0.8 + Math.random() * 2.5; continue; }
-      const d = next.clone().sub(w.mesh.position);
-      d.y = 0;
-      const dist = d.length();
-      if (dist < 0.06) { w.path.shift(); continue; }
-      w.mesh.position.addScaledVector(d.normalize(), Math.min(dist, w.speed * dt));
-      const want = Math.atan2(d.x, d.z);
-      let turn = want - w.mesh.rotation.y;
-      turn = Math.atan2(Math.sin(turn), Math.cos(turn));
-      w.mesh.rotation.y += turn * Math.min(1, dt * 10);
-      const step = now / 95 + w.phase;
-      w.legs[0].rotation.x = Math.sin(step) * 0.7;
-      w.legs[1].rotation.x = -Math.sin(step) * 0.7;
-      w.mesh.position.y = Math.abs(Math.sin(step)) * 0.025;
+    if (!calm) {
+      for (const w of this.walkers.values()) this.stroll(w, now, dt);
+      if (this.cart) this.stroll(this.cart, now, dt);
     }
 
-    // A car goes by on the road now and then.
-    if (this.car && !calm) {
-      const c = this.car;
-      const edge = this.model.w / 2 + BORDER + 1.2;
-      if (c.wait > 0) {
-        c.wait -= dt;
-        if (c.wait <= 0) {
-          c.dir = Math.random() < 0.5 ? 1 : -1;
-          c.mesh.visible = true;
-          c.mesh.position.x = -edge * c.dir;
-          c.mesh.rotation.y = c.dir === 1 ? 0 : Math.PI;
-        }
-      } else {
-        c.mesh.position.x += c.dir * dt * 2.6;
-        c.mesh.position.y = -0.03 + Math.abs(Math.sin(now / 90)) * 0.008;
-        if (Math.abs(c.mesh.position.x) > edge) { c.mesh.visible = false; c.wait = 4 + Math.random() * 9; }
+    // Traffic goes by, one lane each way.
+    if (!calm) for (const t of this.traffic) {
+      const m = this.model, left = -m.w / 2 - BORDER - BACK + 0.5, right = m.w / 2 + BORDER - 0.5;
+      if (t.wait > 0) {
+        t.wait -= dt;
+        if (t.wait > 0) continue;
+        const next = this.vehicle(t.dir);
+        next.position.copy(t.mesh.position); next.position.x = t.dir === 1 ? left : right;
+        this.ground.remove(t.mesh); this.free(t.mesh); this.ground.add(next);
+        Object.assign(t, { mesh: next, wheels: [], speed: 2 + Math.random() * 1.1 });
+        next.traverse((o) => { if (o.userData.fx === 'wheel') t.wheels.push(o); });
+        next.scale.setScalar(0.01);
       }
+      const x = (t.mesh.position.x += t.dir * dt * t.speed);
+      // Cars grow in and shrink away at the island's edges instead of popping.
+      t.mesh.scale.setScalar(THREE.MathUtils.clamp(Math.min(x - left, right - x) / 0.7, 0.01, 1));
+      t.mesh.position.y = -0.03 + Math.abs(Math.sin(now / 90)) * 0.006;
+      for (const q of t.wheels) q.rotation.z -= (dt * t.speed) / 0.085;
+      if (t.dir === 1 ? x > right : x < left) { t.mesh.visible = false; t.wait = 2 + Math.random() * 7; }
     }
 
     // Busy buildings puff a little as people work inside.
@@ -974,6 +1098,87 @@ export class LotScene {
     if (moving || now < this.hotUntil) this.raf = requestAnimationFrame(this.frame);
   };
 
+  /** A phone that can't keep up gets a lighter picture: fewer pixels and coarser shadows. */
+  private pace(ms: number) {
+    if (this.light || ms > 1000) return;
+    this.slow = ms > 48 ? this.slow + 1 : Math.max(0, this.slow - 2);
+    if (this.slow < 70) return;
+    this.light = true;
+    this.renderer.setPixelRatio(Math.min(1.25, window.devicePixelRatio || 1));
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.sun.shadow.mapSize.set(1024, 1024);
+    this.sun.shadow.map?.dispose(); this.sun.shadow.map = null;
+    this.resize();
+  }
+
+  /** Someone (or the golf cart) on a walk around the buildings. */
+  private stroll(w: Walker, now: number, dt: number) {
+    const cart = w === this.cart;
+    if (w.wait > 0) {
+      w.wait -= dt;
+      for (const o of [...w.legs, ...w.arms]) o.rotation.x *= 0.8;
+      // Now and then they wave while they stand about.
+      if (w.arms[1]) w.arms[1].rotation.z = w.wave > 0 ? 2.5 + Math.sin(now / 110) * 0.35 : w.arms[1].rotation.z * 0.8;
+      w.wave -= dt;
+      w.mesh.position.y = 0;
+      if (w.wait <= 0) w.path = this.route(w.mesh.position);
+      return;
+    }
+    const next = w.path[0];
+    if (!next) { w.wait = 0.8 + Math.random() * 2.5; if (Math.random() < 0.35) w.wave = 1.1; return; }
+    const d = next.clone().sub(w.mesh.position);
+    d.y = 0;
+    const dist = d.length();
+    if (dist < 0.06) { w.path.shift(); return; }
+    w.mesh.position.addScaledVector(d.normalize(), Math.min(dist, w.speed * dt));
+    const want = cart ? Math.atan2(-d.z, d.x) : Math.atan2(d.x, d.z);
+    let turn = want - w.mesh.rotation.y;
+    turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+    w.mesh.rotation.y += turn * Math.min(1, dt * (cart ? 7 : 10));
+    if (cart) return;
+    const step = now / 95 + w.phase;
+    w.legs[0].rotation.x = Math.sin(step) * 0.75; w.legs[1].rotation.x = -Math.sin(step) * 0.75;
+    w.arms[0].rotation.x = -Math.sin(step) * 0.6; w.arms[1].rotation.x = Math.sin(step) * 0.3; w.arms[1].rotation.z = 0;
+    w.mesh.position.y = Math.abs(Math.sin(step)) * 0.022;
+  }
+
+  /** The world going about its business: clouds, birds, weather, the gate's barrier. */
+  private ambient(now: number, dt: number) {
+    const m = this.model!;
+    const across = (m.w + m.h) * 0.62;
+    for (const c of this.clouds) {
+      c.at += (dt * c.speed) / across;
+      if (c.at > 1) c.at = -1;
+      // Along the screen's horizontal, below the island in front and behind it at the back.
+      const s = c.at * across;
+      const off = c.depth > 0 ? (m.w + m.h) * 0.27 : -(m.w + m.h) * 0.36;
+      c.mesh.position.set(s + off, c.depth > 0 ? -4.4 : -2.6, -s + off);
+    }
+    const b = this.birds;
+    if (b) {
+      if (b.wait > 0) { b.wait -= dt; if (b.wait <= 0) { b.t = 0; b.group.visible = true; } }
+      else {
+        b.t += dt / 9;
+        const k = b.t * 2 - 1;
+        b.group.position.set(k * across * 0.8 - 3, 6 + Math.sin(b.t * 6) * 0.3, -k * across * 0.55 - 3);
+        b.group.rotation.y = 0.6;
+        for (const bird of b.group.children) { const f = Math.sin(now / 95 + (bird.userData.phase as number)) * 0.65; bird.children[0].rotation.z = -f; bird.children[1].rotation.z = f; }
+        if (b.t >= 1) { b.group.visible = false; b.wait = 9 + Math.random() * 14; }
+      }
+    }
+    const w = this.weather;
+    if (w) {
+      const p = w.points.geometry.getAttribute('position') as THREE.BufferAttribute;
+      for (let i = 0; i < p.count; i++) {
+        let y = p.getY(i) - w.v[i] * dt;
+        if (y < 0.03) y = 6;
+        p.setXYZ(i, p.getX(i) + Math.sin(now / 900 + i) * dt * 0.22, y, p.getZ(i) + Math.cos(now / 1100 + i * 2) * dt * 0.18);
+      }
+      p.needsUpdate = true;
+    }
+    if (this.island?.barrier) this.island.barrier.rotation.z = -1.15 - 0.03 * Math.sin(now / 700);
+  }
+
   /** Screen positions for the HTML labels over each building (sent only when they change). */
   private emitLabels() {
     const m = this.model;
@@ -1005,6 +1210,14 @@ export class LotScene {
     const p = this.centerOf(b).add(new THREE.Vector3(0, this.topOf(id) + 0.5, 0)).project(this.camera);
     return { x: (p.x + 1) / 2 * r.width, y: (1 - p.y) / 2 * r.height };
   }
+}
+
+/** Run a wave through a flag, still at the pole and widest at the free end. */
+function waveFlag(flag: THREE.Mesh, now: number) {
+  const p = flag.geometry.getAttribute('position');
+  for (let i = 0; i < p.count; i++) { const x = p.getX(i); p.setZ(i, Math.sin(now / 170 - x * 13) * 0.09 * x * 2.5); }
+  p.needsUpdate = true;
+  flag.geometry.computeVertexNormals();
 }
 
 export const supportsWebGL = () => {

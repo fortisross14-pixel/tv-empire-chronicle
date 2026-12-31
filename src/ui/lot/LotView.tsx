@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { buildingDef, capacityOf, formatById, grade, isHeldScript, isHeldShot, occupants, placementProblem, rightsById, type BuildingKind, type GameState } from '../../engine';
+import { buildingDef, monthOf, capacityOf, formatById, grade, isHeldScript, isHeldShot, occupants, placementProblem, rightsById, type BuildingKind, type GameState } from '../../engine';
 import type { LotCard, LotLabel, LotModel, LotScene } from './LotScene';
 import { cx } from '../util';
 import { money } from '../util';
@@ -34,6 +34,8 @@ export function LotView({
   const handlers = useRef({ placing, setPlacing, onSelect, onCard, onCardDrop });
   handlers.current = { placing, setPlacing, onSelect, onCard, onCardDrop };
 
+  const month = monthOf(state.week);
+  const climate = month < 2 || month === 11 ? 'winter' : month < 5 ? 'spring' : month < 8 ? 'summer' : 'fall';
   const model: LotModel = useMemo(() => {
     const booked = new Set(state.projects.flatMap((p) => [p.writerId, p.crewId, p.talentId, p.writer2Id, p.writer3Id, ...Object.values(p.specialists)]));
     const hostOf = (stage: string) => state.lot.buildings.find((b) => buildingDef(b.kind).stage === stage)?.id ?? null;
@@ -55,10 +57,13 @@ export function LotView({
       buildings: state.lot.buildings.filter((b) => b.id !== placing?.moving),
       cards,
       projects: state.projects.filter((p) => !p.hold).map((p) => ({ id: p.id, buildingId: p.buildingId, waitingAt: p.buildingId ? null : hostOf(p.stage), color: formatById(p.formatId).color })),
-      walkers: state.people.filter((p) => (p.house || p.uses > 0) && !booked.has(p.id)).map((p) => ({ id: p.id, color: `hsl(${p.hue} 70% 60%)` })),
+      walkers: state.people.filter((p) => (p.house || p.uses > 0) && !booked.has(p.id)).map((p) => ({ id: p.id, color: `hsl(${p.hue}, 62%, 58%)`, role: p.kind })),
+      climate,
+      // The big screen starts with the best show on the air.
+      onAir: state.shows.filter((x) => scheduled.has(x.id)).sort((a, b) => b.quality - a.quality).slice(0, 8).map((x) => ({ title: x.name, icon: formatById(x.formatId).icon, color: formatById(x.formatId).color })),
       ghost, selectedId,
     };
-  }, [state, placing, selectedId]);
+  }, [state, placing, selectedId, climate]);
 
   // Create the 3D scene once (three.js loads only when the lot is shown).
   useEffect(() => {
@@ -117,7 +122,8 @@ export function LotView({
       const post = state.lot.buildings.find((b) => b.kind === 'post');
       at(post?.id, '🎬 Ready to air!', 'good');
     }
-    if (state.lastResult && state.lastResult !== before.lastResult) {
+    // Every action copies the whole state, so only a new date means a week went on air.
+    if (state.lastResult && (state.week !== before.week || state.year !== before.year)) {
       sceneRef.current.broadcast();
       const tower = state.lot.buildings.find((b) => b.kind === 'tower');
       at(tower?.id, `${state.lastResult.net >= 0 ? '+' : '−'}${money(Math.abs(state.lastResult.net))}`, state.lastResult.net >= 0 ? 'good' : 'bad');

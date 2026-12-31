@@ -41,7 +41,7 @@ export function StudioScreen({
   return (
     <>
       <section className="panel">
-        <div className="spread">
+        <div className="spread studio-head">
           <div>
             <h2 style={{ fontSize: 22 }}>🎬 Studio</h2>
             <p className="small" style={{ opacity: 0.75 }}>Write a script, shoot it, then finish it in post. Each step is yours to start. Pack cards spend 1 use per season; house staff are free.</p>

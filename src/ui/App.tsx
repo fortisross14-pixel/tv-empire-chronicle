@@ -91,6 +91,9 @@ function Game({ state, setState, slot, onMenu, onRetry }: {
   const [marketTab, setMarketTab] = useState<MarketTab>('packs');
   const goMarket = (t: MarketTab) => { setMarketTab(t); setTab('shop'); };
   const [showResults, setShowResults] = useState(false);
+  // On the lot, a week goes on air before the ratings come in: night falls and the tower lights up.
+  const [airing, setAiring] = useState(false);
+  const airTimer = useRef<number | undefined>(undefined);
   const [usingCard, setUsingCard] = useState<string | null>(null);
   const [openShow, setOpenShow] = useState<string | null>(null);
   const [posterFor, setPosterFor] = useState<string | null>(null);
@@ -134,8 +137,16 @@ function Game({ state, setState, slot, onMenu, onRetry }: {
 
   const air = () => {
     if (state.pendingEvent) return say('Answer the event first.');
-    if (run(airWeek)) { setSeasonOpen(false); setShowResults(true); }
+    if (run(airWeek)) {
+      setSeasonOpen(false); setShowResults(true);
+      if (document.querySelector('.lot-canvas') && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        setAiring(true);
+        window.clearTimeout(airTimer.current);
+        airTimer.current = window.setTimeout(() => setAiring(false), 1300);
+      }
+    }
   };
+  useEffect(() => () => window.clearTimeout(airTimer.current), []);
 
   // A finished mission: record the stars once (the profile keeps the best).
   const mission = state.mission;
@@ -279,7 +290,8 @@ function Game({ state, setState, slot, onMenu, onRetry }: {
           onContinue={() => run(ackMission)} />
       )}
       {state.reveal && <PackReveal key={state.reveal.id} pack={state.reveal} onDone={() => run(dismissReveal)} onKeep={(keep) => run((s) => keepPackCards(s, keep))} />}
-      {!state.reveal && showResults && state.lastResult && (
+      {airing && <button className="airing" aria-label="Skip to the ratings" onClick={() => setAiring(false)}><span>ON AIR</span></button>}
+      {!state.reveal && showResults && !airing && state.lastResult && (
         <WeekResults result={state.lastResult} state={state} onClose={() => setShowResults(false)} />
       )}
       {!state.reveal && !showResults && !showMissionResult && state.seasonReport && (
